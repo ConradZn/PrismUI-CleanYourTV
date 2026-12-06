@@ -244,6 +244,8 @@ final class Config {
     final boolean dockPeekRow;
     /** Subtle animated prismatic ambient backdrop (config.xml / theme, prism_backdrop); false keeps it hidden. */
     final boolean prismBackdrop;
+    /** Opt-in live refresh of per-app streaming backdrops from official public RSS feeds (live_backdrops). */
+    final boolean liveBackdrops;
     /** The dock band's padding equals the gap between its tiles (config.xml, dock_even_padding); false keeps the fixed padding. */
     final boolean dockEvenPadding;
     /** The dock band and its edge draw (dock_band); false leaves the tiles floating on the wallpaper. */
@@ -307,7 +309,7 @@ final class Config {
                    boolean handleViewInputs, boolean tileMenu, boolean dockEvenPadding, boolean dockBand, boolean cinematicDots, boolean cinematicWhiteFocus, boolean wifiStatusColor, int cinematicScrim, int cinematicArt,
                    Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
                    int openOnStartNetworkWait, boolean openOnStartOnWake, boolean iconOnlyVpn, String clockFormat, boolean backOpensClock, boolean glowSnap,
-                   boolean settingsKeyClearTask, boolean settingsButtonPanel, boolean dockLiquidGlass, boolean dockPeekRow, boolean prismBackdrop) {
+                   boolean settingsKeyClearTask, boolean settingsButtonPanel, boolean dockLiquidGlass, boolean dockPeekRow, boolean prismBackdrop, boolean liveBackdrops) {
         this.handleViewInputs = handleViewInputs;
         this.tileMenu = tileMenu;
         this.inputKeycodes = inputKeycodes;
@@ -399,6 +401,7 @@ final class Config {
         this.dockLiquidGlass = dockLiquidGlass;
         this.dockPeekRow = dockPeekRow;
         this.prismBackdrop = prismBackdrop;
+        this.liveBackdrops = liveBackdrops;
         this.dockEvenPadding = dockEvenPadding;
         this.dockBand = dockBand;
         this.cinematicDots = cinematicDots;
@@ -544,6 +547,7 @@ final class Config {
         boolean dockLiquidGlass = res.getBoolean(R.bool.dock_liquid_glass);
         boolean dockPeekRow = res.getBoolean(R.bool.dock_peek_row);
         boolean prismBackdrop = res.getBoolean(R.bool.prism_backdrop);
+        boolean liveBackdrops = res.getBoolean(R.bool.live_backdrops);
         boolean dockEvenPadding = res.getBoolean(R.bool.dock_even_padding);
         boolean dockBand = res.getBoolean(R.bool.dock_band);
         boolean cinematicDots = res.getBoolean(R.bool.cinematic_dots);
@@ -665,6 +669,7 @@ final class Config {
             dockLiquidGlass = bool(json, "dock_liquid_glass", dockLiquidGlass);
             dockPeekRow = bool(json, "dock_peek_row", dockPeekRow);
             prismBackdrop = bool(json, "prism_backdrop", prismBackdrop);
+            liveBackdrops = bool(json, "live_backdrops", liveBackdrops);
             dockEvenPadding = bool(json, "dock_even_padding", dockEvenPadding);
             dockBand = bool(json, "dock_band", dockBand);
             cinematicDots = bool(json, "cinematic_dots", cinematicDots);
@@ -752,7 +757,7 @@ final class Config {
                 Math.max(0, Math.min(90, clockWallpaperDim)), clockGlow, glassStyle, singleRow && dockRow, dockBandAll, lunar, lunarOffset,
                 dateBelowClock, vpnPill, locale, powerOnHomeAlways, inputsConnectedOnly, inputsCecStateOnly,
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap,
-                settingsKeyClearTask, settingsButtonPanel, dockLiquidGlass, dockPeekRow, prismBackdrop);
+                settingsKeyClearTask, settingsButtonPanel, dockLiquidGlass, dockPeekRow, prismBackdrop, liveBackdrops);
     }
 
     /**

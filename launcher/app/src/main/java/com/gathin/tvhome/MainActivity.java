@@ -520,7 +520,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         prismBackdrop = findViewById(R.id.prismBackdrop);
-        prismBackdrop.configure(cfg.prismBackdrop, reducedMotion, Config.dir(this));
+        LiveBackdropFetcher liveFetcher = cfg.liveBackdrops ? new LiveBackdropFetcher(this) : null;
+        prismBackdrop.configure(cfg.prismBackdrop, reducedMotion, Config.dir(this),
+                liveFetcher != null ? liveFetcher.cacheDir() : null);
+        if (liveFetcher != null && cfg.prismBackdrop) {
+            liveFetcher.refreshIfNeeded(prismBackdrop::reloadAfterLiveFetch);
+        }
         glass = findViewById(R.id.glass);
         glass.setStyle(cfg.glassStyle);
         if (festive) glass.setAccent(festival.accentColor());
@@ -697,9 +702,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (dockRow) {
             grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockLiquidGlass, cfg.dockEvenPadding, cfg.dockBand,
                     singleRow, cfg.dockBandAll, cfg.dockLiquidGlass ? prismBackdrop : null));
-            if (cfg.dockLiquidGlass && cfg.prismBackdrop) {
-                prismBackdrop.setOnBackdropUpdated(grid::invalidate);
-            }
         }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
@@ -961,6 +963,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         }
         if (festive) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
+        if (cfg.dockLiquidGlass && cfg.prismBackdrop && !festive) {
+            List<View> glassPills = Arrays.asList(btnInputs, btnWifi, btnSettings, btnReorder, btnLibraryTop);
+            android.content.res.ColorStateList white = android.content.res.ColorStateList.valueOf(Color.WHITE);
+            for (View button : glassPills) {
+                button.setBackground(new LiquidGlassPillDrawable(button, prismBackdrop, density));
+                if (button instanceof TextView) {
+                    TextView tv = (TextView) button;
+                    tv.setTextColor(Color.WHITE);
+                    if (button != btnWifi || !cfg.wifiStatusColor) tv.setCompoundDrawableTintList(white);
+                }
+            }
+            prismBackdrop.setOnBackdropUpdated(() -> {
+                grid.invalidate();
+                for (View button : glassPills) {
+                    if (button.getVisibility() == View.VISIBLE) button.invalidate();
+                }
+            });
+        } else if (cfg.dockLiquidGlass && cfg.prismBackdrop) {
+            prismBackdrop.setOnBackdropUpdated(grid::invalidate);
+        }
 
         // Hide the glass when focus leaves the tiles.
         // Taken off in onDestroy: recreate() keeps the window, and a listener left on it held every earlier Home.

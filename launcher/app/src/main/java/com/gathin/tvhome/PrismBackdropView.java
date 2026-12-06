@@ -26,23 +26,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Animated PrismUI backdrop with per-app cinema showcase art and live refraction snapshot for the
- * Liquid Glass dock (config.xml / config.json: {@code prism_backdrop}).
- *
- * When a theme ships {@code wallpapers/<package>.jpg} (e.g. for Prime Video, Netflix, YouTube),
- * focusing that app crossfades smoothly into its artwork with subtle Ken Burns drift. Other apps
- * fall back to a low-RAM animated prismatic aurora (160x90 offscreen texture, ~58 KB).
- *
- * Exposes a tiny pre-blurred refraction bitmap ({@link #refractionBitmap()}) so {@link DockDecoration}
- * can render real optical magnification and glass refraction directly from the current backdrop.
+ * Animated PrismUI backdrop with per-app cinema showcase art, optional live feed refresh, and a
+ * crisp 320x180 refraction buffer for {@link LiquidGlassLens} (dock + top-bar pill buttons).
  */
 public class PrismBackdropView extends View {
 
     private static final int TEX_W = 160;
     private static final int TEX_H = 90;
-    private static final int REF_W = 128;
-    private static final int REF_H = 72;
-    private static final long FRAME_MS = 48L;        // ~20 fps: calm, fluid motion on 1 GB TVs
+    // Crisp 480x270 source texture for buttery bilinear SDF Liquid Glass refraction
+    private static final int REF_W = 480;
+    private static final int REF_H = 270;
+    private static final long FRAME_MS = 48L;
     private static final long FADE_MS = 380L;
     private static final int MAX_CACHE = 4;
 
@@ -54,17 +48,10 @@ public class PrismBackdropView extends View {
     private final Paint vignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cinemaVignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Rect dst = new Rect();
-    private final RectF srcRect = new RectF();
     private final RectF dstRect = new RectF();
     private final Matrix drawMatrix = new Matrix();
 
     private final Map<String, Bitmap> artCache = new LinkedHashMap<String, Bitmap>(MAX_CACHE + 1, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Entry<String, Bitmap> eldest) {
-            return size() > MAX_CACHE;
-        }
-    };
-    private final Map<String, Bitmap> blurCache = new LinkedHashMap<String, Bitmap>(MAX_CACHE + 1, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Entry<String, Bitmap> eldest) {
             return size() > MAX_CACHE;
@@ -77,10 +64,12 @@ public class PrismBackdropView extends View {
     private Bitmap refraction;
     private Canvas refractionCanvas;
 
+    @Nullable
     private File wallpapersDir;
+    @Nullable
+    private File liveCacheDir;
     private String focusedPkg = "";
     private Bitmap currentArt;
-    private Bitmap currentBlur;
     private Bitmap previousArt;
     private long fadeStartMs;
 
@@ -131,10 +120,11 @@ public class PrismBackdropView extends View {
         this.onBackdropUpdated = listener;
     }
 
-    public void configure(boolean enabled, boolean reducedMotion, @Nullable File themeDir) {
+    public void configure(boolean enabled, boolean reducedMotion, @Nullable File themeDir, @Nullable File liveCacheDir) {
         this.enabled = enabled;
         this.reducedMotion = reducedMotion;
         this.wallpapersDir = themeDir != null ? new File(themeDir, "wallpapers") : null;
+        this.liveCacheDir = liveCacheDir;
         if (!enabled) {
             stop();
             setVisibility(GONE);
@@ -148,44 +138,57 @@ public class PrismBackdropView extends View {
         invalidate();
     }
 
-    /** Updates the cinema backdrop to match the focused app package if a matching file exists. */
+    /** Clears cached art and reloads the active package backdrop once LiveBackdropFetcher saves fresh stills. */
+    public void reloadAfterLiveFetch() {
+        post(() -> {
+            if (!enabled) return;
+            artCache.clear();
+            String pkg = focusedPkg;
+            focusedPkg = "";
+            setFocusedPackage(pkg);
+        });
+    }
+
+    /** Updates the cinema backdrop to match the focused app package if a live or bundled image exists. */
     public void setFocusedPackage(@Nullable String pkg) {
         if (!enabled) return;
         String key = pkg == null ? "" : pkg;
         if (key.equals(focusedPkg)) return;
         focusedPkg = key;
 
-        if (key.isEmpty() || wallpapersDir == null) {
-            switchArt(null, null);
+        if (key.isEmpty()) {
+            switchArt(null);
             return;
         }
         Bitmap cached = artCache.get(key);
         if (cached != null && !cached.isRecycled()) {
-            switchArt(cached, blurCache.get(key));
+            switchArt(cached);
             return;
         }
-        final File match = findBackdropFile(wallpapersDir, key);
+        File match = liveCacheDir != null ? findBackdropFile(liveCacheDir, key) : null;
+        if (match == null && wallpapersDir != null) {
+            match = findBackdropFile(wallpapersDir, key);
+        }
         if (match == null) {
-            switchArt(null, null);
+            switchArt(null);
             return;
         }
+        final File target = match;
         final String requested = key;
         loader.execute(() -> {
-            Bitmap decoded = decodeScaled(match, 1280, 720);
+            Bitmap decoded = decodeScaled(target, 1280, 720);
             if (decoded == null) return;
-            Bitmap blurred = makeBlurredRefraction(decoded);
             post(() -> {
                 if (!enabled) return;
                 artCache.put(requested, decoded);
-                if (blurred != null) blurCache.put(requested, blurred);
                 if (requested.equals(focusedPkg)) {
-                    switchArt(decoded, blurred);
+                    switchArt(decoded);
                 }
             });
         });
     }
 
-    /** Small soft bitmap of the active backdrop for DockDecoration's Liquid Glass refraction shader. */
+    /** Crisp 320x180 snapshot of the active backdrop for LiquidGlassLens optical refraction. */
     @Nullable
     public Bitmap refractionBitmap() {
         if (!enabled) return null;
@@ -224,8 +227,8 @@ public class PrismBackdropView extends View {
         dst.set(0, 0, w, h);
         cinemaVignettePaint.setShader(new LinearGradient(
                 0f, 0f, 0f, h,
-                new int[] {0x70000000, 0x10000000, 0x18000000, 0xB8000000},
-                new float[] {0f, 0.22f, 0.66f, 1f},
+                new int[] {0xA8000000, 0x24000000, 0x16000000, 0xB8000000},
+                new float[] {0f, 0.28f, 0.68f, 1f},
                 Shader.TileMode.CLAMP));
     }
 
@@ -252,7 +255,6 @@ public class PrismBackdropView extends View {
             return;
         }
 
-        // Previous layer underneath while crossfading
         if (fade < 1f) {
             if (previousArt != null && !previousArt.isRecycled()) {
                 artPaint.setAlpha(255);
@@ -266,11 +268,10 @@ public class PrismBackdropView extends View {
         canvas.drawRect(0f, 0f, w, h, cinemaVignettePaint);
     }
 
-    private void switchArt(@Nullable Bitmap next, @Nullable Bitmap nextBlur) {
+    private void switchArt(@Nullable Bitmap next) {
         if (next == currentArt) return;
         previousArt = currentArt;
         currentArt = next;
-        currentBlur = nextBlur;
         fadeStartMs = SystemClock.uptimeMillis();
         ensureBuffers();
         if (currentArt == null) {
@@ -282,15 +283,21 @@ public class PrismBackdropView extends View {
         if (onBackdropUpdated != null) onBackdropUpdated.run();
     }
 
+    /**
+     * Safe Ken Burns drift: zoom stays in [1.07, 1.12] (at least 3.5% bleed on every side) while
+     * pan is clamped strictly to <= 1.4% X / 0.9% Y, so an edge can never slide into view.
+     */
     private void drawKenBurns(Canvas canvas, Bitmap bmp, int w, int h, long elapsedMs, Paint paint) {
         float bw = bmp.getWidth();
         float bh = bmp.getHeight();
         if (bw <= 0 || bh <= 0) return;
         float baseScale = Math.max(w / bw, h / bh);
-        float zoom = reducedMotion ? 1.0f : (1.025f + 0.022f * (float) Math.sin(elapsedMs / 1000.0 * 0.24));
+        float zoom = reducedMotion ? 1.02f : (1.095f + 0.025f * (float) Math.sin(elapsedMs / 1000.0 * 0.22));
         float scale = baseScale * zoom;
-        float panX = reducedMotion ? 0f : (w * 0.012f * (float) Math.sin(elapsedMs / 1000.0 * 0.17));
-        float panY = reducedMotion ? 0f : (h * 0.008f * (float) Math.cos(elapsedMs / 1000.0 * 0.14));
+        float maxShiftX = Math.max(0f, (bw * scale - w) * 0.45f);
+        float maxShiftY = Math.max(0f, (bh * scale - h) * 0.45f);
+        float panX = reducedMotion ? 0f : Math.min(maxShiftX, w * 0.014f) * (float) Math.sin(elapsedMs / 1000.0 * 0.16);
+        float panY = reducedMotion ? 0f : Math.min(maxShiftY, h * 0.009f) * (float) Math.cos(elapsedMs / 1000.0 * 0.13);
         float dx = (w - bw * scale) * 0.5f + panX;
         float dy = (h - bh * scale) * 0.5f + panY;
         drawMatrix.reset();
@@ -300,11 +307,9 @@ public class PrismBackdropView extends View {
     }
 
     private void updateRefractionFromArt(long now) {
-        if (refractionCanvas == null) return;
-        Bitmap src = (currentBlur != null && !currentBlur.isRecycled()) ? currentBlur : currentArt;
-        if (src == null || src.isRecycled()) return;
+        if (refractionCanvas == null || currentArt == null || currentArt.isRecycled()) return;
         artPaint.setAlpha(255);
-        drawKenBurns(refractionCanvas, src, REF_W, REF_H, now - startMs, artPaint);
+        drawKenBurns(refractionCanvas, currentArt, REF_W, REF_H, now - startMs, artPaint);
     }
 
     @Nullable
@@ -338,19 +343,6 @@ public class PrismBackdropView extends View {
         }
     }
 
-    /** Multi-pass downsample/upsample creates a buttery optical glass blur in <1 ms on any TV CPU. */
-    @Nullable
-    private static Bitmap makeBlurredRefraction(Bitmap src) {
-        try {
-            Bitmap tiny = Bitmap.createScaledBitmap(src, 40, 22, true);
-            Bitmap mid = Bitmap.createScaledBitmap(tiny, REF_W, REF_H, true);
-            if (tiny != src && tiny != mid) tiny.recycle();
-            return mid;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
     private void ensureBuffers() {
         if (buffer == null) {
             buffer = Bitmap.createBitmap(TEX_W, TEX_H, Bitmap.Config.ARGB_8888);
@@ -374,9 +366,7 @@ public class PrismBackdropView extends View {
             refraction = null;
         }
         artCache.clear();
-        blurCache.clear();
         currentArt = null;
-        currentBlur = null;
         previousArt = null;
     }
 
@@ -415,7 +405,6 @@ public class PrismBackdropView extends View {
         bufferCanvas.drawRect(0f, 0f, TEX_W, TEX_H, vignettePaint);
 
         if (refractionCanvas != null) {
-            srcRect.set(0f, 0f, TEX_W, TEX_H);
             dstRect.set(0f, 0f, REF_W, REF_H);
             refractionCanvas.drawBitmap(buffer, null, dstRect, blitPaint);
         }

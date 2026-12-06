@@ -1,6 +1,7 @@
 {
   "background_color": "#040711",
   "prism_backdrop": true,
+  "live_backdrops": true,
   "dock_liquid_glass": true,
   "dock_peek_row": true,
   "dock_glass": true,
