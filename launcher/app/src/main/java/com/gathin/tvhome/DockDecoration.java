@@ -18,16 +18,23 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final float density;
     private final Paint band = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint caustic = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint innerEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final RectF innerRect = new RectF();
 
     /** Extra band below the tiles for their names (always_show_names), in px. */
     private final float namesRoom;
     /** Light glass like the top bar's pills (config.xml dock_glass): a white tint that fades downwards. */
     private final boolean lightGlass;
+    /** Multi-layer Apple Liquid Glass capsule with specular meniscus and prismatic rim (dock_liquid_glass). */
+    private final boolean liquidGlass;
     /** Padding all round the tiles equal to the gap between them (config.xml dock_even_padding). */
     private final boolean evenPadding;
-    /** The band's top and bottom the glass gradient was made for; it is remade when they move. */
-    private float shaderTop = Float.NaN, shaderBottom = Float.NaN;
+    /** The band's bounds the glass shaders were made for; they are remade when bounds move. */
+    private float shaderLeft = Float.NaN, shaderRight = Float.NaN, shaderTop = Float.NaN, shaderBottom = Float.NaN;
     /** Draw the band and its edge (config.xml dock_band); false leaves the tiles floating on the wallpaper. */
     private final boolean bandVisible;
     /** single_row: the tiles after the dock share its row, so they take the same offsets to stay level with it. */
@@ -47,18 +54,27 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
      */
     DockDecoration(int dockSize, float density, boolean translucent, boolean names, int opacity, boolean lightGlass,
                    boolean evenPadding, boolean bandVisible, boolean singleRow, boolean bandAll) {
+        this(dockSize, density, translucent, names, opacity, lightGlass, false, evenPadding, bandVisible, singleRow, bandAll);
+    }
+
+    DockDecoration(int dockSize, float density, boolean translucent, boolean names, int opacity, boolean lightGlass,
+                   boolean liquidGlass, boolean evenPadding, boolean bandVisible, boolean singleRow, boolean bandAll) {
         this.dockSize = dockSize;
         this.singleRow = singleRow;
         this.bandAll = singleRow && bandAll;
         this.density = density;
         this.namesRoom = names ? 22 * density : 0;
         this.lightGlass = lightGlass;
+        this.liquidGlass = liquidGlass;
         this.evenPadding = evenPadding;
         this.bandVisible = bandVisible;
         band.setColor(translucent ? 0x8C121014 : (Math.round(opacity * 2.55f) << 24) | 0x141416);
         edge.setStyle(Paint.Style.STROKE);
-        edge.setStrokeWidth(density);
+        edge.setStrokeWidth(liquidGlass ? 1.5f * density : density);
         edge.setColor(lightGlass ? 0x38FFFFFF : translucent ? 0x26FFFFFF : 0x1FFFFFFF);
+        innerEdge.setStyle(Paint.Style.STROKE);
+        innerEdge.setStrokeWidth(density);
+        shadow.setStyle(Paint.Style.STROKE);
     }
 
     /** Concentric corners: the band's radius is the tiles' radius plus the band's padding around them. */
@@ -139,6 +155,73 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             rect.right = Math.min(rect.right, parent.getWidth() - density);
         }
         rect.bottom += namesRoom;
+        if (liquidGlass) {
+            if (rect.left != shaderLeft || rect.right != shaderRight || rect.top != shaderTop || rect.bottom != shaderBottom) {
+                // Translucent crystalline glass body with subtle bottom internal bounce
+                band.setShader(new LinearGradient(
+                        0, rect.top, 0, rect.bottom,
+                        new int[] {0x36FFFFFF, 0x1ADCEEFF, 0x180B1326, 0x2AC8E6FF},
+                        new float[] {0f, 0.34f, 0.72f, 1f},
+                        Shader.TileMode.CLAMP));
+                // Curved top specular meniscus sheen
+                sheen.setShader(new LinearGradient(
+                        0, rect.top, 0, rect.top + rect.height() * 0.44f,
+                        new int[] {0x40FFFFFF, 0x12FFFFFF, 0x00FFFFFF},
+                        new float[] {0f, 0.45f, 1f},
+                        Shader.TileMode.CLAMP));
+                // Soft lower internal caustic reflection
+                caustic.setShader(new LinearGradient(
+                        0, rect.bottom - rect.height() * 0.24f, 0, rect.bottom,
+                        new int[] {0x00FFFFFF, 0x20B8E8FF},
+                        new float[] {0f, 1f},
+                        Shader.TileMode.CLAMP));
+                // Diagonal prismatic specular rim (bright white -> ice cyan -> glass -> prism violet -> crisp white)
+                edge.setShader(new LinearGradient(
+                        rect.left, rect.top, rect.right, rect.bottom,
+                        new int[] {0xDCFFFFFF, 0x8892E6FF, 0x36FFFFFF, 0x78C8A2FF, 0xC4FFFFFF},
+                        new float[] {0f, 0.22f, 0.50f, 0.78f, 1f},
+                        Shader.TileMode.CLAMP));
+                // Recessed inner glass bevel for physical edge thickness
+                innerEdge.setShader(new LinearGradient(
+                        0, rect.top, 0, rect.bottom,
+                        new int[] {0x54FFFFFF, 0x0AFFFFFF, 0x32C8EBFF},
+                        new float[] {0f, 0.48f, 1f},
+                        Shader.TileMode.CLAMP));
+                shaderLeft = rect.left;
+                shaderRight = rect.right;
+                shaderTop = rect.top;
+                shaderBottom = rect.bottom;
+            }
+            // Soft outer contact shadow lifting the glass capsule off the moving Prism backdrop
+            float shadowSpan = 6f * density;
+            int rings = 5;
+            float step = shadowSpan / rings;
+            shadow.setStrokeWidth(step + 0.5f);
+            for (int i = 0; i < rings; i++) {
+                float o = step * (i + 0.5f);
+                float t = 1f - (float) i / rings;
+                shadow.setColor(Math.round(0x42 * t * t) << 24);
+                c.drawRoundRect(rect.left - o, rect.top - o * 0.4f + 2f * density,
+                        rect.right + o, rect.bottom + o + 2f * density, radius + o, radius + o, shadow);
+            }
+            c.drawRoundRect(rect, radius, radius, band);
+            // Clipped specular meniscus across the upper 44% (clipRect stays GPU-accelerated)
+            c.save();
+            c.clipRect(rect.left, rect.top, rect.right, rect.top + rect.height() * 0.44f);
+            c.drawRoundRect(rect, radius, radius, sheen);
+            c.restore();
+            // Clipped internal caustic bounce along the lower 24%
+            c.save();
+            c.clipRect(rect.left, rect.bottom - rect.height() * 0.24f, rect.right, rect.bottom);
+            c.drawRoundRect(rect, radius, radius, caustic);
+            c.restore();
+            // Inner recessed bezel + outer prismatic specular rim
+            float bevel = 1.5f * density;
+            innerRect.set(rect.left + bevel, rect.top + bevel, rect.right - bevel, rect.bottom - bevel);
+            c.drawRoundRect(innerRect, Math.max(0f, radius - bevel), Math.max(0f, radius - bevel), innerEdge);
+            c.drawRoundRect(rect, radius, radius, edge);
+            return;
+        }
         if (lightGlass && (rect.top != shaderTop || rect.bottom != shaderBottom)) {
             // The pills' glass (pill_bg: white, 18% fading to 8%), a little fainter over this much larger area.
             band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom, 0x24FFFFFF, 0x0DFFFFFF,

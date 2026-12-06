@@ -1,4 +1,18 @@
 <p align="center">
+  <a href="themes/prismui/README.md"><img src="themes/prismui/screenshot.jpg" alt="PrismUI Theme for CleanYourTV — Liquid Glass dock and animated prismatic ambient backdrop" width="800"></a>
+</p>
+
+> **PrismUI Edition (fork of [Gathin23/cleanyourtv](https://github.com/Gathin23/cleanyourtv))** — adds the **[PrismUI Theme](themes/prismui/README.md)** with a multi-layer **Liquid Glass** dock (`dock_liquid_glass`) and a low-RAM **animated Prism ambient backdrop** (`prism_backdrop`), while keeping the full top-bar pills (**Inputs**, **Wi-Fi**, **Settings**) and full compatibility with upstream CleanYourTV tools and TV lists.
+>
+> Quick install:
+> ```bash
+> TV_HOST=<tv ip> launcher/build-and-install.sh
+> TV_HOST=<tv ip> tools/theme.sh themes/prismui
+> ```
+
+---
+
+<p align="center">
   <a href="https://cleanyour.tv"><img src="https://raw.githubusercontent.com/Gathin23/cleanyourtv/main/docs/banner.png" alt="CleanYourTV. Your TV, minus the ads. Strip the bloatware from any Android TV or Google TV over Wi-Fi and replace the ad-filled home screen with a clean launcher that looks like an Apple TV. No root, no cable, nothing uninstalled, and a one-line restore." width="800"></a>
 </p>
 

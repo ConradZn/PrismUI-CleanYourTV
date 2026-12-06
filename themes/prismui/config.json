@@ -1,0 +1,18 @@
+{
+  "background_color": "#040711",
+  "prism_backdrop": true,
+  "dock_liquid_glass": true,
+  "dock_glass": true,
+  "dock_even_padding": true,
+  "dock_row": true,
+  "dock_title": true,
+  "columns": 4,
+  "rows_below_dock": 0,
+  "icon_only_buttons": false,
+  "icon_only_inputs": false,
+  "ambient_glow": false,
+  "app_glow": true,
+  "glass_style": "glass",
+  "focus_overshoot": false,
+  "wallpaper": true
+}
