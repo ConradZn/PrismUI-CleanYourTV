@@ -325,9 +325,12 @@
          through it. false (the default) keeps the solid near-black band, or the cinematic shelf's dark glass. Can
          also be set with "dock_glass": true in a theme's config.json. -->
     <bool name="dock_glass">false</bool>
-    <!-- Multi-layer Liquid Glass dock capsule with specular meniscus, internal caustic and prismatic rim
+    <!-- Multi-layer Liquid Glass dock capsule with optical backdrop refraction
          (PrismUI theme: "dock_liquid_glass": true). Off by default. -->
     <bool name="dock_liquid_glass">false</bool>
+    <!-- Lift the dock slightly so the top edge of the next row of apps peeks out below it, tvOS 26 style
+         (PrismUI theme: "dock_peek_row": true). Off by default. -->
+    <bool name="dock_peek_row">false</bool>
     <!-- Subtle animated prismatic ambient backdrop (PrismUI theme: "prism_backdrop": true). Off by default. -->
     <bool name="prism_backdrop">false</bool>
     <!-- Draw the dock band and its edge. false leaves the tiles floating on the wallpaper (config.xml dock_band). -->
