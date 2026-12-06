@@ -62,7 +62,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         this.evenPadding = evenPadding;
         this.bandVisible = bandVisible;
         this.backdrop = backdrop;
-        this.liquidLens = liquidGlass ? new LiquidGlassLens(420, 72, 0.36f, 0.86f, 0.22f, density) : null;
+        // Slim 1:1 native-resolution Liquid Glass lens: 12dp bezel, 14dp Snell bend, clear dark crystal (zero milky glow)
+        this.liquidLens = liquidGlass ? new LiquidGlassLens(12f, 14f, 0.28f, density) : null;
         band.setColor(translucent ? 0x8C121014 : (Math.round(opacity * 2.55f) << 24) | 0x141416);
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(density);
@@ -89,7 +90,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         int pos = parent.getChildAdapterPosition(view);
         if (pos >= 0 && (singleRow || pos < dockSize)) {
             outRect.top = (int) (6 * density);
-            outRect.bottom = (int) (liquidGlass ? 22 * density : 12 * density);
+            outRect.bottom = (int) (liquidGlass ? 16 * density : 12 * density);
         }
     }
 
@@ -118,8 +119,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             }
         }
         if (!any) return;
-        float pad = 14 * density;
-        float sidePad = 22 * density;
+        float pad = (liquidGlass ? 7.5f : 14f) * density;
+        float sidePad = (liquidGlass ? 9.5f : 22f) * density;
         float side = Math.max(0f, Math.min(sidePad, Math.min(rect.left, parent.getWidth() - rect.right) - density));
         float radius = AppAdapter.cornerRadius(cardWidth, density);
         if (evenPadding) {
@@ -128,6 +129,10 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             float even = evenPaddingPx(inner, dockSize, cardWidth, room);
             rect.inset(-even, -even);
             radius = radiusPx(radius, even);
+        } else if (liquidGlass) {
+            // Slim, tight concentric Apple TV Liquid Glass capsule
+            rect.inset(singleRow ? -sidePad : -side, -pad);
+            radius = radiusPx(radius, pad + density);
         } else {
             rect.inset(singleRow ? -sidePad : -side, -pad);
             radius = 26 * density;
@@ -151,7 +156,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
                 screenH = backdrop.getHeight();
             }
             liquidLens.draw(c, rect, radius, screenLeft, screenTop, screenW, screenH,
-                    backdrop != null ? backdrop.refractionBitmap() : null, density, false);
+                    backdrop != null ? backdrop.refractionBitmap() : null,
+                    backdrop != null ? backdrop.version() : 0, density, false);
             return;
         }
         if (lightGlass && (rect.top != shaderTop || rect.bottom != shaderBottom)) {

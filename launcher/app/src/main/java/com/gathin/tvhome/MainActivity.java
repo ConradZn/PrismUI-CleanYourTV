@@ -520,12 +520,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         prismBackdrop = findViewById(R.id.prismBackdrop);
-        LiveBackdropFetcher liveFetcher = cfg.liveBackdrops ? new LiveBackdropFetcher(this) : null;
-        prismBackdrop.configure(cfg.prismBackdrop, reducedMotion, Config.dir(this),
-                liveFetcher != null ? liveFetcher.cacheDir() : null);
-        if (liveFetcher != null && cfg.prismBackdrop) {
-            liveFetcher.refreshIfNeeded(prismBackdrop::reloadAfterLiveFetch);
-        }
+        prismBackdrop.configure(cfg.prismBackdrop, Config.dir(this));
         glass = findViewById(R.id.glass);
         glass.setStyle(cfg.glassStyle);
         if (festive) glass.setAccent(festival.accentColor());

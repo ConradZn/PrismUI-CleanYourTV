@@ -215,10 +215,9 @@ A new key needs one there in the same pull request.
 | `cinematic_art` | 0 to 100 | With `cinematic_home`, the opacity of the focused app's softened artwork (`50` by default); `0` leaves the wallpaper uncovered |
 | `dock_even_padding` | bool | The dock band's padding equals the gap between its tiles on all four sides, as far as the grid's edges leave room (`false` by default) |
 | `dock_glass` | bool | The dock band as light frosted glass like the top bar's pills (`false` by default); suits `sky_intensity` or a wallpaper, where the solid band reads as a dark slab |
-| `dock_liquid_glass` | bool | Physical SDF Liquid Glass optical refraction with bilinear sub-pixel sampling, RGB chromatic dispersion and Fresnel speculars on the dock and top-bar pills (`false` by default; used by `themes/prismui`) |
+| `dock_liquid_glass` | bool | 1:1 native-resolution slim dark Liquid Glass optical refraction with SDF bezel bending, subtle RGB chromatic dispersion and crisp Fresnel rim on the dock and top-bar pills (`false` by default; used by `themes/prismui`) |
 | `dock_peek_row` | bool | Lift the dock slightly so the top edge of the next grid row peeks below the Liquid Glass dock, tvOS 26 style (`false` by default; used by `themes/prismui`) |
-| `prism_backdrop` | bool | Per-app cinema backdrops (`wallpapers/<package>.jpg`) with safe Ken Burns motion and an animated drifting prismatic aurora fallback rendered at 160×90 (~58 KB) and paused off-screen (`false` by default; used by `themes/prismui`) |
-| `live_backdrops` | bool | Opt-in 12h background refresh of per-app streaming backdrops (Netflix, Prime Video, YouTube, Apple TV, Disney+, Max) from official public YouTube RSS feeds (`false` by default; used by `themes/prismui`) |
+| `prism_backdrop` | bool | Static 1:1 native-resolution per-app cinema backdrops (`wallpapers/<package>.jpg`) with a dark Prism gradient fallback (`false` by default; used by `themes/prismui`) |
 | `dock_band` | bool | Draw the dock band and its edge (`true` by default); `false` leaves the tiles floating on the wallpaper with no band, border or dark slab |
 | `single_row` | bool | Every app in the dock's row, the dock apps first, scrolling sideways; no grid below (`false` by default; needs `dock_row`) |
 | `dock_band_all` | bool | With `single_row`, the band runs behind every app in the row, not only the dock apps (`false` by default) |

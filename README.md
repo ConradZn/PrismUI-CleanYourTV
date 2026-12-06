@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="themes/prismui/screenshot.jpg" alt="PrismUI Theme for CleanYourTV — tvOS 26 Liquid Glass dock and dynamic cinema backdrop" width="840">
+  <img src="themes/prismui/screenshot.jpg" alt="PrismUI Theme for CleanYourTV — 1:1 native-resolution tvOS 26 Liquid Glass dock and top buttons" width="840">
 </p>
 
 <h1 align="center">PrismUI Theme for CleanYourTV</h1>
 
 <p align="center">
-  A clean <strong>tvOS 26 Liquid Glass</strong> theme and lightweight launcher extension built on top of <a href="https://github.com/Gathin23/cleanyourtv">CleanYourTV</a>.<br>
-  Real-time optical glass refraction · 5-app dock with peeking grid row · Dynamic per-app cinema backdrops · Low-RAM friendly (tested on 1 GB Android TV 9)
+  A razor-sharp <strong>tvOS 26 Liquid Glass</strong> theme and lightweight offline launcher extension built on top of <a href="https://github.com/Gathin23/cleanyourtv">CleanYourTV</a>.<br>
+  1:1 native-resolution SDF optical refraction · Slim dark crystal dock &amp; top buttons · Clean textless per-app cinema backdrops · Zero network permissions
 </p>
 
 <p align="center">
@@ -25,33 +25,33 @@
 |---|---|---|
 | ![Prime Video Liquid Glass](themes/prismui/screenshot.jpg) | ![YouTube Liquid Glass](docs/prismui/preview-youtube.jpg) | ![Netflix Liquid Glass](docs/prismui/preview-netflix.jpg) |
 
-Each streaming app crossfades smoothly into its own animated cinema backdrop that **refracts and magnifies live through the clear dark Liquid Glass dock**, while other apps fall back to a soft drifting Prism aurora.
+Each app switches cleanly on a single synchronized frame into its own textless 16:9 cinema backdrop, refracted at **1:1 native screen resolution** through the slim dark Liquid Glass dock and top-bar pills.
 
 ---
 
 ## What Was Added
 
-Built as clean, opt-in switches on top of `Gathin23/cleanyourtv` — zero network permissions, zero telemetry, zero blur-library overhead:
+Built as clean, opt-in switches on top of `Gathin23/cleanyourtv` — **zero `INTERNET` permission, zero telemetry, zero idle CPU usage**:
 
-### 1. Physical Liquid Glass Engine — Dock & Top-Bar Buttons (`dock_liquid_glass`)
+### 1. 1:1 Native-Resolution Physical Liquid Glass — Dock & Top Buttons (`dock_liquid_glass`)
 Implemented in [`LiquidGlassLens.java`](launcher/app/src/main/java/com/gathin/tvhome/LiquidGlassLens.java), [`DockDecoration.java`](launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java), and [`LiquidGlassPillDrawable.java`](launcher/app/src/main/java/com/gathin/tvhome/LiquidGlassPillDrawable.java):
-- **True Snell's Law SDF bezel refraction:** Precomputes per-pixel rounded-rectangle Signed Distance Field normals and non-linear convex edge bending (`u^2.35`) with fast fixed-point bilinear sub-pixel interpolation — crystal-clear unblurred center with molten curved glass bending along every edge and corner.
-- **RGB chromatic dispersion:** Separates Red (`1.12×`), Green (`1.00×`), and Blue (`0.88×`) refraction channels along the curved bezel for authentic optical glass prism dispersion.
-- **Directional Fresnel speculars:** Sharp diagonal corner glints and a `1.1dp` specular rim on both the **5-app Dock** and all **Top-Bar Pill Buttons** (**Inputs**, **Wi-Fi**, **Settings**).
+- **Zero pixelation:** Renders at exact 1:1 native screen pixel resolution directly from the full-resolution `ARGB_8888` backdrop, cached per backdrop change (0 ms per redraw).
+- **Slim dark crystal capsule:** Compact `7.5dp / 9.5dp` dock padding with concentric corners, crystal-clear dark optical interior (no milky white haze), and a `0.95dp` diagonal Fresnel specular rim.
+- **Snell's law SDF bezel refraction + subtle RGB dispersion:** Smooth convex optical bending along the curved glass rim (`12dp` on dock, `8dp` on top-bar pills) with refined chromatic dispersion (`1.07× / 1.00× / 0.93×`).
+- **Liquid Glass top-bar pills:** Applies the same 1:1 optical lens directly to **Inputs**, **Wi-Fi**, and **Settings** while keeping full labels intact.
 
 ### 2. 5-App Dock + Peeking Grid Row (`columns: 5`, `dock_peek_row`)
 Implemented in [`MainActivity.java`](launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java) and [`Config.java`](launcher/app/src/main/java/com/gathin/tvhome/Config.java):
-- **5-slot Liquid Glass dock** with the top edge of the next row of apps peeking out cleanly underneath — matching the tvOS 26 home screen geometry.
-- Pressing **Down** smoothly reveals the rest of your installed apps without shrinking dock tiles.
+- **5-slot Liquid Glass dock** lifted slightly so the top edge of the next row of apps (or App Library) peeks out cleanly underneath.
 
-### 3. Live Auto-Updating Streaming Backdrops & Animated Prism Aurora (`prism_backdrop`, `live_backdrops`)
-Implemented in [`PrismBackdropView.java`](launcher/app/src/main/java/com/gathin/tvhome/PrismBackdropView.java) and [`LiveBackdropFetcher.java`](launcher/app/src/main/java/com/gathin/tvhome/LiveBackdropFetcher.java):
-- **Opt-in live release updates (`live_backdrops: true`):** Automatically refreshes 16:9 HD backdrops once every 12 hours directly from official public YouTube Atom RSS feeds (**Netflix**, **Prime Video**, **YouTube / National Geographic 4K**, **Apple TV**, **Disney+**, **Max**) with **zero API keys, zero accounts, and zero telemetry**. *(Note: uses `android.permission.INTERNET` only when `live_backdrops` is enabled; set `"live_backdrops": false` for 100% offline operation.)*
-- **Bundled offline cinema backdrops (CC0):** Ships original 16:9 backdrops in `themes/prismui/wallpapers/` for Prime Video, Netflix, and YouTube as instant offline fallbacks, plus a low-RAM (~58 KB) animated drifting Prism aurora for other apps.
-- **Safe Ken Burns motion:** Smoothly crossfades (`380 ms`) with clamped zoom/pan drift (`1.07×–1.12×`) so edges never slide into view, paused automatically off-screen and frozen under `reduced_motion`.
-
-### 4. Liquid Glass Top-Bar Pills (Labels Preserved)
-- Applies live SDF optical refraction directly to **Inputs**, **Wi-Fi**, and **Settings** via `LiquidGlassPillDrawable`, keeping full labels intact (`icon_only_buttons: false`, `icon_only_inputs: false`).
+### 3. Clean Textless Per-App Cinema Backdrops (`prism_backdrop`)
+Implemented in [`PrismBackdropView.java`](launcher/app/src/main/java/com/gathin/tvhome/PrismBackdropView.java):
+- **Static, crisp, synchronized:** Loads `themes/prismui/wallpapers/<package>.jpg` at full screen resolution (`ARGB_8888`) and updates the backdrop, dock, and top buttons on the exact same frame — zero motion overhead and zero lag.
+- **Included CC0 backdrops (100% textless, original art):**
+  - `com.amazon.amazonvideo.livingroom.jpg` — Prime Video
+  - `com.netflix.ninja.jpg` — Netflix
+  - `com.google.android.youtube.tv.jpg` — YouTube
+- **Prism aurora fallback:** Any other app displays a clean static obsidian-cyan-violet-magenta Prism gradient. Drop any 16:9 dark JPEG named `<package.name>.jpg` into `themes/prismui/wallpapers/` to customize any app.
 
 ---
 
@@ -59,7 +59,7 @@ Implemented in [`PrismBackdropView.java`](launcher/app/src/main/java/com/gathin/
 
 This repository ships the open-source **Outfit** typeface for licensing compliance and **does not redistribute Apple's proprietary San Francisco font**.
 
-If you build on **macOS** for your own personal TV, you can swap in your local system **Apple SF Pro Display** (`/System/Library/Fonts/SFNS.ttf`) — pinned to optical size `28` (Display) with variable weights `100–700` and full Latin / Czech / Central European diacritics (~131 KB subset) — in one command before building:
+If you build on **macOS** for your own personal TV, you can swap in your local system **Apple SF Pro Display** (`/System/Library/Fonts/SFNS.ttf`) — pinned to optical size `28` (Display) with variable weights `100–700` and full Latin / Czech / Central European diacritics (~131 KB subset) — before building:
 
 ```bash
 tools/venv/bin/pip install fonttools
@@ -86,11 +86,7 @@ Then run `launcher/build-and-install.sh` (revert afterwards with `git checkout -
 
 ## Installation
 
-### Prerequisites
-- Android TV or Google TV (Android 8.0 / API 26+) on the same Wi-Fi with **USB debugging** enabled.
-- Python 3, JDK 17–22, and Android SDK platform 34 + build-tools 34 (or Docker via `tools/docker-build.sh`).
-
-### Full PrismUI Experience (Liquid Glass Dock + Peeking Row + Dynamic Backdrops)
+### Full PrismUI Experience (1:1 Liquid Glass Dock & Buttons + Per-App Cinema Backdrops)
 
 ```bash
 git clone https://github.com/ConradZn/PrismUI-CleanYourTV.git
@@ -102,8 +98,8 @@ launcher/build-and-install.sh            # build & install launcher
 tools/theme.sh themes/prismui            # push PrismUI theme & backdrops
 ```
 
-### Theme-Only on Vanilla CleanYourTV
-`themes/prismui` also ships a procedural `wallpaper.jpg` (`make_wallpaper.py`) and sets `"dock_glass": true`, so you can push it directly to an unmodified CleanYourTV build:
+### Theme-Only on Stock CleanYourTV
+`themes/prismui` ships `wallpaper.jpg` (`make_wallpaper.py`) and sets `"dock_glass": true`, so you can push it directly to an unmodified CleanYourTV build:
 
 ```bash
 TV_HOST=192.168.1.50 tools/theme.sh themes/prismui
@@ -120,13 +116,11 @@ TV_HOST=192.168.1.50 tools/theme.sh --reset
 
 | Key | Default | PrismUI Value | Description |
 |---|---|---|---|
-| `dock_liquid_glass` | `false` | `true` | Physical SDF Liquid Glass optical refraction + RGB dispersion on dock & top-bar pills |
-| `dock_peek_row` | `false` | `true` | Lifts the dock slightly so the top edge of row 2 peeks underneath |
-| `prism_backdrop` | `false` | `true` | Per-app cinema backdrops (`wallpapers/<package>.jpg`) + animated Prism aurora fallback |
-| `live_backdrops` | `false` | `true` | Auto-refreshes Netflix/Prime/YouTube/Apple TV/Disney+/Max stills every 12h (zero API keys) |
+| `dock_liquid_glass` | `false` | `true` | 1:1 native-resolution slim dark Liquid Glass dock & top-bar pills |
+| `dock_peek_row` | `false` | `true` | Lifts the dock slightly so the next row peeks underneath |
+| `prism_backdrop` | `false` | `true` | Static 1:1 per-app cinema backdrops (`wallpapers/<package>.jpg`) + Prism gradient fallback |
 | `columns` | `4` | `5` | 5-app dock row and 5-column app grid |
-| `dock_even_padding` | `false` | `true` | Concentric rounded corners around the dock tiles |
-| `icon_only_buttons` | `false` | `false` | Keeps full frosted top-bar pills (**Inputs**, **Wi-Fi**, **Settings**) |
+| `icon_only_buttons` | `false` | `false` | Keeps full Liquid Glass top-bar pills (**Inputs**, **Wi-Fi**, **Settings**) |
 | `app_library` | `false` | `true` | Enables browsing and adding any installed app to Home |
 
 ---
@@ -134,5 +128,5 @@ TV_HOST=192.168.1.50 tools/theme.sh --reset
 ## Tested On & Credits
 
 - **Tested on:** TCL UnionTV (`TCL-EU-RT2841-S1`, Realtek RT2841, `low_ram=true`), Android TV 9 (API 28).
-- **Upstream project:** Built on [Gathin23/cleanyourtv](https://github.com/Gathin23/cleanyourtv) — all debloat tools, safety guards, and TV device lists stay intact and synced via `upstream`.
+- **Upstream project:** Built on [Gathin23/cleanyourtv](https://github.com/Gathin23/cleanyourtv) — zero network permissions, all debloat tools and safety guards intact.
 - **Licence:** MIT (code); artwork credits & CC0 notice in [`themes/prismui/CREDITS.md`](themes/prismui/CREDITS.md).

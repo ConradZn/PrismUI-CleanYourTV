@@ -11,9 +11,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.Shader;
-import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.View;
 
@@ -26,30 +24,23 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Animated PrismUI backdrop with per-app cinema showcase art, optional live feed refresh, and a
- * crisp 320x180 refraction buffer for {@link LiquidGlassLens} (dock + top-bar pill buttons).
+ * Static 1:1 native-resolution per-app cinema backdrop for PrismUI (config.xml / config.json:
+ * {@code prism_backdrop}).
+ *
+ * Renders the active backdrop once at full screen resolution into {@link #screenBitmap} and exposes
+ * that exact bitmap + monotonic {@link #version()} to {@link LiquidGlassLens}, guaranteeing:
+ * - Zero pixelation (1:1 native screen pixels, ARGB_8888, no downscaled intermediate buffer)
+ * - Zero idle CPU/GPU cost (no animation loop)
+ * - Exact frame synchronization between the backdrop and the Liquid Glass dock / top buttons
  */
 public class PrismBackdropView extends View {
 
-    private static final int TEX_W = 160;
-    private static final int TEX_H = 90;
-    // Crisp 480x270 source texture for buttery bilinear SDF Liquid Glass refraction
-    private static final int REF_W = 480;
-    private static final int REF_H = 270;
-    private static final long FRAME_MS = 48L;
-    private static final long FADE_MS = 380L;
     private static final int MAX_CACHE = 4;
 
-    private final Paint basePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint blitPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-    private final Paint artPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-    private final Paint fadePaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+    private final Paint drawPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final Paint vignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint cinemaVignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Matrix coverMatrix = new Matrix();
     private final Rect dst = new Rect();
-    private final RectF dstRect = new RectF();
-    private final Matrix drawMatrix = new Matrix();
 
     private final Map<String, Bitmap> artCache = new LinkedHashMap<String, Bitmap>(MAX_CACHE + 1, 0.75f, true) {
         @Override
@@ -59,56 +50,26 @@ public class PrismBackdropView extends View {
     };
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
 
-    private Bitmap buffer;
-    private Canvas bufferCanvas;
-    private Bitmap refraction;
-    private Canvas refractionCanvas;
-
     @Nullable
     private File wallpapersDir;
-    @Nullable
-    private File liveCacheDir;
     private String focusedPkg = "";
+    @Nullable
     private Bitmap currentArt;
-    private Bitmap previousArt;
-    private long fadeStartMs;
+
+    /** Screen-sized ARGB_8888 composite shared identically by onDraw() and LiquidGlassLens. */
+    @Nullable
+    private Bitmap screenBitmap;
+    @Nullable
+    private Canvas screenCanvas;
+    private int screenW, screenH;
+    private int version = 1;
 
     private boolean enabled;
-    private boolean reducedMotion;
-    private boolean running;
-    private long startMs;
     @Nullable
     private Runnable onBackdropUpdated;
 
-    private final Runnable tick = new Runnable() {
-        @Override
-        public void run() {
-            if (!running || !enabled || reducedMotion) return;
-            long now = SystemClock.uptimeMillis();
-            if (currentArt == null) {
-                renderPrismFrame(now - startMs);
-            } else {
-                updateRefractionFromArt(now);
-            }
-            invalidate();
-            if (onBackdropUpdated != null) onBackdropUpdated.run();
-            postDelayed(this, FRAME_MS);
-        }
-    };
-
     public PrismBackdropView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
-        orbPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
-        basePaint.setShader(new LinearGradient(
-                0f, 0f, 0f, TEX_H,
-                new int[] {0xFF040711, 0xFF070B1A, 0xFF090C1C, 0xFF04060D},
-                new float[] {0f, 0.35f, 0.72f, 1f},
-                Shader.TileMode.CLAMP));
-        vignettePaint.setShader(new LinearGradient(
-                0f, 0f, 0f, TEX_H,
-                new int[] {0x55000000, 0x00000000, 0x00000000, 0x66000000},
-                new float[] {0f, 0.24f, 0.78f, 1f},
-                Shader.TileMode.CLAMP));
     }
 
     @Override
@@ -120,196 +81,161 @@ public class PrismBackdropView extends View {
         this.onBackdropUpdated = listener;
     }
 
-    public void configure(boolean enabled, boolean reducedMotion, @Nullable File themeDir, @Nullable File liveCacheDir) {
+    public void configure(boolean enabled, @Nullable File themeDir) {
         this.enabled = enabled;
-        this.reducedMotion = reducedMotion;
         this.wallpapersDir = themeDir != null ? new File(themeDir, "wallpapers") : null;
-        this.liveCacheDir = liveCacheDir;
         if (!enabled) {
-            stop();
             setVisibility(GONE);
             releaseBuffers();
             return;
         }
         setVisibility(VISIBLE);
-        ensureBuffers();
-        if (startMs == 0L) startMs = SystemClock.uptimeMillis();
-        renderPrismFrame(0L);
+        if (screenW > 0 && screenH > 0) {
+            composeScreenBitmap();
+        }
         invalidate();
     }
 
-    /** Clears cached art and reloads the active package backdrop once LiveBackdropFetcher saves fresh stills. */
-    public void reloadAfterLiveFetch() {
-        post(() -> {
-            if (!enabled) return;
-            artCache.clear();
-            String pkg = focusedPkg;
-            focusedPkg = "";
-            setFocusedPackage(pkg);
-        });
-    }
-
-    /** Updates the cinema backdrop to match the focused app package if a live or bundled image exists. */
+    /** Switches to {@code wallpapers/<pkg>.jpg} if present, or to the clean dark Prism gradient. */
     public void setFocusedPackage(@Nullable String pkg) {
         if (!enabled) return;
         String key = pkg == null ? "" : pkg;
         if (key.equals(focusedPkg)) return;
         focusedPkg = key;
 
-        if (key.isEmpty()) {
-            switchArt(null);
+        if (key.isEmpty() || wallpapersDir == null) {
+            applyArt(null);
             return;
         }
         Bitmap cached = artCache.get(key);
         if (cached != null && !cached.isRecycled()) {
-            switchArt(cached);
+            applyArt(cached);
             return;
         }
-        File match = liveCacheDir != null ? findBackdropFile(liveCacheDir, key) : null;
-        if (match == null && wallpapersDir != null) {
-            match = findBackdropFile(wallpapersDir, key);
-        }
+        final File match = findBackdropFile(wallpapersDir, key);
         if (match == null) {
-            switchArt(null);
+            applyArt(null);
             return;
         }
-        final File target = match;
         final String requested = key;
+        final int targetW = screenW > 0 ? screenW : 1280;
+        final int targetH = screenH > 0 ? screenH : 720;
         loader.execute(() -> {
-            Bitmap decoded = decodeScaled(target, 1280, 720);
+            Bitmap decoded = decodeFullRes(match, targetW, targetH);
             if (decoded == null) return;
             post(() -> {
                 if (!enabled) return;
                 artCache.put(requested, decoded);
                 if (requested.equals(focusedPkg)) {
-                    switchArt(decoded);
+                    applyArt(decoded);
                 }
             });
         });
     }
 
-    /** Crisp 320x180 snapshot of the active backdrop for LiquidGlassLens optical refraction. */
+    /** Exact 1:1 native screen bitmap for LiquidGlassLens optical refraction. */
     @Nullable
     public Bitmap refractionBitmap() {
-        if (!enabled) return null;
-        return refraction != null ? refraction : buffer;
+        return enabled ? screenBitmap : null;
+    }
+
+    /** Monotonic version incremented only when {@link #refractionBitmap()} changes. */
+    public int version() {
+        return version;
     }
 
     public void start() {
-        if (!enabled || running) return;
-        ensureBuffers();
-        long now = SystemClock.uptimeMillis();
-        if (startMs == 0L) startMs = now;
-        if (currentArt == null) renderPrismFrame(now - startMs);
-        else updateRefractionFromArt(now);
-        invalidate();
-        if (onBackdropUpdated != null) onBackdropUpdated.run();
-        if (reducedMotion) return;
-        running = true;
-        removeCallbacks(tick);
-        postDelayed(tick, FRAME_MS);
+        // Static backdrop: nothing to animate.
     }
 
     public void stop() {
-        running = false;
-        removeCallbacks(tick);
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        stop();
-        super.onDetachedFromWindow();
+        // Static backdrop: nothing to stop.
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        if (w <= 0 || h <= 0) return;
+        screenW = w;
+        screenH = h;
         dst.set(0, 0, w, h);
-        cinemaVignettePaint.setShader(new LinearGradient(
+        vignettePaint.setShader(new LinearGradient(
                 0f, 0f, 0f, h,
-                new int[] {0xA8000000, 0x24000000, 0x16000000, 0xB8000000},
-                new float[] {0f, 0.28f, 0.68f, 1f},
+                new int[] {0x78000000, 0x0A000000, 0x10000000, 0x9C000000},
+                new float[] {0f, 0.22f, 0.72f, 1f},
                 Shader.TileMode.CLAMP));
+        if (enabled) composeScreenBitmap();
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (!enabled) return;
-        int w = getWidth(), h = getHeight();
-        if (w <= 0 || h <= 0) return;
-        if (dst.isEmpty()) dst.set(0, 0, w, h);
-
-        long now = SystemClock.uptimeMillis();
-        float fade = (fadeStartMs > 0L && !reducedMotion)
-                ? Math.min(1f, (now - fadeStartMs) / (float) FADE_MS)
-                : 1f;
-        if (fade >= 1f) previousArt = null;
-
-        if (currentArt == null) {
-            if (buffer != null) canvas.drawBitmap(buffer, null, dst, blitPaint);
-            if (previousArt != null && !previousArt.isRecycled() && fade < 1f) {
-                fadePaint.setAlpha(Math.round((1f - fade) * 255f));
-                drawKenBurns(canvas, previousArt, w, h, now - startMs, fadePaint);
-                canvas.drawRect(0f, 0f, w, h, cinemaVignettePaint);
-            }
-            return;
-        }
-
-        if (fade < 1f) {
-            if (previousArt != null && !previousArt.isRecycled()) {
-                artPaint.setAlpha(255);
-                drawKenBurns(canvas, previousArt, w, h, now - startMs, artPaint);
-            } else if (buffer != null) {
-                canvas.drawBitmap(buffer, null, dst, blitPaint);
-            }
-        }
-        artPaint.setAlpha(Math.round(fade * 255f));
-        drawKenBurns(canvas, currentArt, w, h, now - startMs, artPaint);
-        canvas.drawRect(0f, 0f, w, h, cinemaVignettePaint);
+        if (!enabled || screenBitmap == null || screenBitmap.isRecycled()) return;
+        canvas.drawBitmap(screenBitmap, null, dst, drawPaint);
     }
 
-    private void switchArt(@Nullable Bitmap next) {
-        if (next == currentArt) return;
-        previousArt = currentArt;
+    private void applyArt(@Nullable Bitmap next) {
+        if (next == currentArt && screenBitmap != null) return;
         currentArt = next;
-        fadeStartMs = SystemClock.uptimeMillis();
-        ensureBuffers();
-        if (currentArt == null) {
-            renderPrismFrame(fadeStartMs - startMs);
-        } else {
-            updateRefractionFromArt(fadeStartMs);
+        if (screenW > 0 && screenH > 0) {
+            composeScreenBitmap();
         }
+    }
+
+    private void composeScreenBitmap() {
+        if (screenW <= 0 || screenH <= 0) return;
+        if (screenBitmap == null || screenBitmap.getWidth() != screenW || screenBitmap.getHeight() != screenH) {
+            if (screenBitmap != null) screenBitmap.recycle();
+            screenBitmap = Bitmap.createBitmap(screenW, screenH, Bitmap.Config.ARGB_8888);
+            screenCanvas = new Canvas(screenBitmap);
+        }
+        Canvas c = screenCanvas;
+        if (c == null) return;
+
+        if (currentArt != null && !currentArt.isRecycled()) {
+            float bw = currentArt.getWidth();
+            float bh = currentArt.getHeight();
+            float scale = Math.max(screenW / bw, screenH / bh);
+            float dx = (screenW - bw * scale) * 0.5f;
+            float dy = (screenH - bh * scale) * 0.5f;
+            coverMatrix.reset();
+            coverMatrix.postScale(scale, scale);
+            coverMatrix.postTranslate(dx, dy);
+            c.drawBitmap(currentArt, coverMatrix, drawPaint);
+            c.drawRect(0f, 0f, screenW, screenH, vignettePaint);
+        } else {
+            drawStaticPrism(c, screenW, screenH);
+        }
+
+        version++;
         invalidate();
         if (onBackdropUpdated != null) onBackdropUpdated.run();
     }
 
-    /**
-     * Safe Ken Burns drift: zoom stays in [1.07, 1.12] (at least 3.5% bleed on every side) while
-     * pan is clamped strictly to <= 1.4% X / 0.9% Y, so an edge can never slide into view.
-     */
-    private void drawKenBurns(Canvas canvas, Bitmap bmp, int w, int h, long elapsedMs, Paint paint) {
-        float bw = bmp.getWidth();
-        float bh = bmp.getHeight();
-        if (bw <= 0 || bh <= 0) return;
-        float baseScale = Math.max(w / bw, h / bh);
-        float zoom = reducedMotion ? 1.02f : (1.095f + 0.025f * (float) Math.sin(elapsedMs / 1000.0 * 0.22));
-        float scale = baseScale * zoom;
-        float maxShiftX = Math.max(0f, (bw * scale - w) * 0.45f);
-        float maxShiftY = Math.max(0f, (bh * scale - h) * 0.45f);
-        float panX = reducedMotion ? 0f : Math.min(maxShiftX, w * 0.014f) * (float) Math.sin(elapsedMs / 1000.0 * 0.16);
-        float panY = reducedMotion ? 0f : Math.min(maxShiftY, h * 0.009f) * (float) Math.cos(elapsedMs / 1000.0 * 0.13);
-        float dx = (w - bw * scale) * 0.5f + panX;
-        float dy = (h - bh * scale) * 0.5f + panY;
-        drawMatrix.reset();
-        drawMatrix.postScale(scale, scale);
-        drawMatrix.postTranslate(dx, dy);
-        canvas.drawBitmap(bmp, drawMatrix, paint);
+    private void drawStaticPrism(Canvas c, int w, int h) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+        p.setShader(new LinearGradient(
+                0f, 0f, 0f, h,
+                new int[] {0xFF040711, 0xFF070C1C, 0xFF0A0D1E, 0xFF04060D},
+                new float[] {0f, 0.35f, 0.72f, 1f},
+                Shader.TileMode.CLAMP));
+        c.drawRect(0f, 0f, w, h, p);
+
+        Paint orb = new Paint(Paint.ANTI_ALIAS_FLAG);
+        orb.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
+        drawOrb(c, orb, w * 0.26f, h * 0.36f, w * 0.44f, 0x4E00D4FF, 0x160088CC);
+        drawOrb(c, orb, w * 0.72f, h * 0.42f, w * 0.48f, 0x527C3AED, 0x184C1D95);
+        drawOrb(c, orb, w * 0.80f, h * 0.74f, w * 0.38f, 0x3EEC4899, 0x129D174D);
+        drawOrb(c, orb, w * 0.46f, h * 0.82f, w * 0.46f, 0x4C2563EB, 0x161E3A8A);
+        c.drawRect(0f, 0f, w, h, vignettePaint);
     }
 
-    private void updateRefractionFromArt(long now) {
-        if (refractionCanvas == null || currentArt == null || currentArt.isRecycled()) return;
-        artPaint.setAlpha(255);
-        drawKenBurns(refractionCanvas, currentArt, REF_W, REF_H, now - startMs, artPaint);
+    private static void drawOrb(Canvas c, Paint orb, float cx, float cy, float radius, int c0, int c1) {
+        orb.setShader(new RadialGradient(
+                cx, cy, radius,
+                new int[] {c0, c1, 0x00000000},
+                new float[] {0f, 0.52f, 1f},
+                Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, radius, orb);
     }
 
     @Nullable
@@ -324,7 +250,7 @@ public class PrismBackdropView extends View {
     }
 
     @Nullable
-    private static Bitmap decodeScaled(File file, int maxW, int maxH) {
+    private static Bitmap decodeFullRes(File file, int maxW, int maxH) {
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
@@ -336,86 +262,20 @@ public class PrismBackdropView extends View {
             }
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inSampleSize = sample;
-            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
             return BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
         } catch (Throwable ignored) {
             return null;
         }
     }
 
-    private void ensureBuffers() {
-        if (buffer == null) {
-            buffer = Bitmap.createBitmap(TEX_W, TEX_H, Bitmap.Config.ARGB_8888);
-            bufferCanvas = new Canvas(buffer);
-        }
-        if (refraction == null) {
-            refraction = Bitmap.createBitmap(REF_W, REF_H, Bitmap.Config.ARGB_8888);
-            refractionCanvas = new Canvas(refraction);
-        }
-    }
-
     private void releaseBuffers() {
-        bufferCanvas = null;
-        refractionCanvas = null;
-        if (buffer != null) {
-            buffer.recycle();
-            buffer = null;
-        }
-        if (refraction != null) {
-            refraction.recycle();
-            refraction = null;
+        screenCanvas = null;
+        if (screenBitmap != null) {
+            screenBitmap.recycle();
+            screenBitmap = null;
         }
         artCache.clear();
         currentArt = null;
-        previousArt = null;
-    }
-
-    private void renderPrismFrame(long elapsedMs) {
-        if (bufferCanvas == null) return;
-        double t = elapsedMs / 1000.0;
-
-        bufferCanvas.drawRect(0f, 0f, TEX_W, TEX_H, basePaint);
-
-        drawOrb(
-                TEX_W * (0.28f + 0.16f * (float) Math.sin(t * 0.21)),
-                TEX_H * (0.34f + 0.14f * (float) Math.cos(t * 0.17)),
-                TEX_W * 0.44f,
-                0x5200D4FF, 0x1A0088CC);
-        drawOrb(
-                TEX_W * (0.70f + 0.15f * (float) Math.cos(t * 0.18 + 1.1)),
-                TEX_H * (0.40f + 0.16f * (float) Math.sin(t * 0.15 + 0.7)),
-                TEX_W * 0.48f,
-                0x587C3AED, 0x1C4C1D95);
-        drawOrb(
-                TEX_W * (0.80f + 0.12f * (float) Math.sin(t * 0.14 + 2.4)),
-                TEX_H * (0.72f + 0.10f * (float) Math.cos(t * 0.19 + 0.3)),
-                TEX_W * 0.38f,
-                0x44EC4899, 0x149D174D);
-        drawOrb(
-                TEX_W * (0.46f + 0.20f * (float) Math.sin(t * 0.16 + 3.6)),
-                TEX_H * (0.82f + 0.08f * (float) Math.cos(t * 0.13 + 1.8)),
-                TEX_W * 0.46f,
-                0x542563EB, 0x1A1E3A8A);
-        drawOrb(
-                TEX_W * (0.24f + 0.22f * (float) Math.cos(t * 0.13 + 4.5)),
-                TEX_H * (0.78f + 0.07f * (float) Math.sin(t * 0.20 + 2.0)),
-                TEX_W * 0.34f,
-                0x3C2DD4BF, 0x100D9488);
-
-        bufferCanvas.drawRect(0f, 0f, TEX_W, TEX_H, vignettePaint);
-
-        if (refractionCanvas != null) {
-            dstRect.set(0f, 0f, REF_W, REF_H);
-            refractionCanvas.drawBitmap(buffer, null, dstRect, blitPaint);
-        }
-    }
-
-    private void drawOrb(float cx, float cy, float radius, int centerColor, int midColor) {
-        orbPaint.setShader(new RadialGradient(
-                cx, cy, radius,
-                new int[] {centerColor, midColor, 0x00000000},
-                new float[] {0f, 0.52f, 1f},
-                Shader.TileMode.CLAMP));
-        bufferCanvas.drawCircle(cx, cy, radius, orbPaint);
     }
 }

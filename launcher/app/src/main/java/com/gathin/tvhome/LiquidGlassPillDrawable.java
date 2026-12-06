@@ -12,8 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 /**
- * Interactive Liquid Glass pill background for top-bar buttons (Inputs, Wi-Fi, Settings).
- * Refracts the live pixels directly behind each button using {@link LiquidGlassLens}.
+ * Interactive 1:1 native-resolution Liquid Glass pill background for top-bar buttons (Inputs, Wi-Fi, Settings).
  */
 final class LiquidGlassPillDrawable extends Drawable {
 
@@ -30,8 +29,8 @@ final class LiquidGlassPillDrawable extends Drawable {
         this.owner = owner;
         this.backdrop = backdrop;
         this.density = density;
-        // 128x44 lens grid with bilinear sub-pixel SDF refraction + RGB chromatic dispersion
-        this.lens = new LiquidGlassLens(128, 44, 0.56f, 0.68f, 0.24f, density);
+        // Full 1:1 native resolution: 8dp curved bezel, 9dp optical bend, dark clear crystal tint
+        this.lens = new LiquidGlassLens(8f, 9f, 0.28f, density);
     }
 
     @Override
@@ -68,7 +67,7 @@ final class LiquidGlassPillDrawable extends Drawable {
         float screenTop = ownerLoc[1] - backdropLoc[1];
         lens.draw(canvas, rect, radius, screenLeft, screenTop,
                 backdrop.getWidth(), backdrop.getHeight(),
-                backdrop.refractionBitmap(), density, focused);
+                backdrop.refractionBitmap(), backdrop.version(), density, focused);
     }
 
     @Override
@@ -80,6 +79,7 @@ final class LiquidGlassPillDrawable extends Drawable {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public int getOpacity() {
         return PixelFormat.TRANSLUCENT;
     }
