@@ -707,7 +707,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         });
         if (dockRow) {
             grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockLiquidGlass, prismV2, cfg.dockEvenPadding, cfg.dockBand,
-                    singleRow, cfg.dockBandAll, (!prismV2 && cfg.dockLiquidGlass) ? prismBackdrop : null));
+                    singleRow, cfg.dockBandAll, (!prismV2 && cfg.dockLiquidGlass) ? prismBackdrop : null,
+                    prismV2 ? netflixTrailer : null));
         }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
@@ -737,7 +738,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // even when the theme requests an extra visible row below the dock.
             int shelfClearance = (!prismV2 && cfg.appLibrary) ? hero.getMeasuredHeight() + (int) (40 * density) : 0;
             int want = Math.max(shelfClearance, h - dockRow - gridRows - (int) (AppAdapter.BOTTOM_ROOM_DP * density));
-            // tvOS 26 style: sit the 6-app dock cleanly near the bottom edge (with 2nd row peeking if present).
+            // tvOS 27 style: sit the 6-app dock cleanly near the bottom edge (with 2nd row peeking if present).
             if (prismV2 && MainActivity.this.dockRow && rowsBelowDock == 0 && !singleRow) {
                 boolean hasSecondRow = adapter.appCount() > COLUMNS;
                 want = Math.max(0, h - dockRow + (int) ((hasSecondRow ? -10 : 12) * density));
@@ -1337,6 +1338,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         cards = moduleCards ? CardFeature.run(() -> Cards.discover(this, hiddenApps,
                 () -> Cards.load(Cards.storeFile(this)), leanback), none) : none;
         adapter.reload(cards.isEmpty() ? none : CardFeature.run(() -> Cards.shown(cards), none), leanback);
+        if (prismV2) netflixTrailer.prewarmInstalledServices(adapter.installedPackages());
         lastFocusedKey = returnKey;
         lastFocused = returnSlot;
         packageSequence = currentPackageSequence(packageSequence);
@@ -1904,6 +1906,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         lastFocusedKey = adapter.keyAt(position);
         if (prismV2) {
             if (prismMenuOpen) closePrismMenuBar(false);
+            netflixTrailer.setFocusedPackage(adapter.packageAt(position));
             View item = (View) card.getParent();
             if (dockRow && (singleRow || position < COLUMNS)) {
                 int decoratedTop = item.getTop() - (int) (8 * density);
@@ -4255,15 +4258,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ImageView prismAvatar = findViewById(R.id.prismAvatar);
 
         prismTopBar.setVisibility(View.VISIBLE);
-        prismClockPill.setBackground(new PrismGlassDrawable(density, false));
-        prismMenuBar.setBackground(new PrismGlassDrawable(density, false));
+        prismClockPill.setBackground(new PrismGlassDrawable(prismClockPill, netflixTrailer, density, false));
+        prismMenuBar.setBackground(new PrismGlassDrawable(prismMenuBar, netflixTrailer, density, false));
 
         ColorStateList white = ColorStateList.valueOf(Color.WHITE);
         TextView[] menuItems = {prismBtnWifi, prismBtnInputs, prismBtnSettings};
         for (TextView item : menuItems) {
-            item.setBackground(new PrismGlassDrawable(density, true));
+            item.setBackground(new PrismGlassDrawable(item, null, density, true));
             item.setCompoundDrawableTintList(white);
         }
+
+        netflixTrailer.setOnGlassFrameUpdated(() -> {
+            grid.invalidate();
+            if (prismClockPill != null) prismClockPill.invalidate();
+            if (prismMenuBar != null && prismMenuBar.getVisibility() == View.VISIBLE) prismMenuBar.invalidate();
+        });
 
         // Clock format parity with Launcher settings
         if ("24".equals(cfg.clockFormat)) {

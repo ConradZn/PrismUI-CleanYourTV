@@ -8,7 +8,6 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
@@ -17,12 +16,11 @@ import android.graphics.drawable.Drawable;
 import java.io.File;
 
 /**
- * High-craft 5:3 tvOS-style icon pipeline for PrismUI V2.
+ * Icon pipeline for PrismUI V2 (tvOS 27 style):
  *
- * <p>1) Checks {@code <themeDir>/icons/<package>.(webp|png|jpg)} for bespoke user artwork.
- * 2) Renders clean vector cards for common TV system utilities (Settings, Live TV, Media Center).
- * 3) Auto-stylizes any remaining icon-only app into a crisp 5:3 satin gradient card with a centered
- * icon and subtle top specular sheen, pre-rendered once during reload for zero-jank 60 fps scrolling.</p>
+ * <p>Streaming services (Netflix, Prime Video, YouTube, Disney+, Apple TV+, Max, Play Store, etc.)
+ * keep their original native Android TV banners. Custom 5:3 cards are used ONLY for system/utility
+ * apps (Live TV, Media Center, Settings) or as a clean fallback when an app ships no banner.</p>
  */
 final class PrismIconPack {
 
@@ -30,6 +28,18 @@ final class PrismIconPack {
     private static final int CARD_H = 180;
 
     private PrismIconPack() { }
+
+    /** True for TV system utilities (Live TV, Media Center, Settings) that receive clean custom 5:3 cards. */
+    static boolean isUtilityApp(Context ctx, String pkg) {
+        if (pkg == null) return false;
+        return pkg.equals(ctx.getPackageName())
+                || pkg.contains("tcl.tv")
+                || pkg.contains("livetv")
+                || pkg.contains("tvcenter")
+                || pkg.contains("mediaCenter")
+                || pkg.contains("mediacenter")
+                || pkg.contains("settings");
+    }
 
     /** Loads a user-supplied custom 5:3 card from {@code <themeDir>/icons/<pkg>.(webp|png|jpg)}, or null. */
     static Drawable loadCustomIcon(Context ctx, File themeDir, String pkg) {
@@ -65,10 +75,7 @@ final class PrismIconPack {
         return null;
     }
 
-    /**
-     * Renders a unified 5:3 satin gradient card from an app's icon (or icon plate colors) so every
-     * app in the dock and grid matches tvOS 26 proportions without ugly letterboxing.
-     */
+    /** Auto-stylizes an icon-only app into a crisp 5:3 satin gradient card when it ships no banner. */
     static Drawable stylizeIcon(Context ctx, Drawable rawIcon, int[] plateColors) {
         Bitmap bmp = Bitmap.createBitmap(CARD_W, CARD_H, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
@@ -79,7 +86,6 @@ final class PrismIconPack {
         p.setShader(new LinearGradient(0, 0, 0, CARD_H, top, bot, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, CARD_W, CARD_H, p);
 
-        // Soft satin top-edge sheen
         Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
         sheen.setShader(new LinearGradient(0, 0, 0, CARD_H * 0.45f, 0x22FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, CARD_W, CARD_H * 0.45f, sheen);
@@ -117,7 +123,6 @@ final class PrismIconPack {
             icon.setStrokeJoin(Paint.Join.ROUND);
             c.drawRoundRect(new RectF(cx - 48, cy - 34, cx + 48, cy + 26), 12f, 12f, icon);
             c.drawLine(cx - 22, cy + 40, cx + 22, cy + 40, icon);
-            // Minimal play triangle inside screen
             icon.setStyle(Paint.Style.FILL);
             Path tri = new Path();
             tri.moveTo(cx - 10, cy - 18);

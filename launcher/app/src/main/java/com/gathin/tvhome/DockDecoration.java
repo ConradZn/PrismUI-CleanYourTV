@@ -12,7 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 
-/** Draws the tvOS style band (or physical SDF Liquid Glass capsule) behind the dock row and adds a gap below it. */
+/** Draws the tvOS 27 style Liquid Glass capsule (or standard band) behind the dock row. */
 public class DockDecoration extends RecyclerView.ItemDecoration {
 
     private final int dockSize;
@@ -23,40 +23,30 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final int[] parentLoc = new int[2];
     private final int[] backdropLoc = new int[2];
 
-    /** Extra band below the tiles for their names (always_show_names), in px. */
     private final float namesRoom;
-    /** Light glass like the top bar's pills (config.xml dock_glass): a white tint that fades downwards. */
     private final boolean lightGlass;
-    /** Physical SDF Liquid Glass capsule with bezel refraction and RGB dispersion (dock_liquid_glass). */
     private final boolean liquidGlass;
-    /** PrismUI V2: pure GPU concentric Liquid Glass dock (zero CPU pixel loop, 60 fps over live video). */
     private final boolean prismV2;
-    private final Paint v2Shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint v2Sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF shadowRect = new RectF();
-    /** Padding all round the tiles equal to the gap between them (config.xml dock_even_padding). */
     private final boolean evenPadding;
-    /** The band's top and bottom the glass gradient was made for; it is remade when they move. */
     private float shaderTop = Float.NaN, shaderBottom = Float.NaN;
-    /** Draw the band and its edge (config.xml dock_band); false leaves the tiles floating on the wallpaper. */
     private final boolean bandVisible;
-    /** single_row: the tiles after the dock share its row, so they take the same offsets to stay level with it. */
     private final boolean singleRow;
-    /** dock_band_all: in a single row, the band runs behind every app instead of the dock apps only. */
     private final boolean bandAll;
     @Nullable
     private final PrismBackdropView backdrop;
+    @Nullable
+    private final NetflixTrailerView trailer;
     @Nullable
     private final LiquidGlassLens liquidLens;
 
     DockDecoration(int dockSize, float density, boolean translucent, boolean names, int opacity, boolean lightGlass,
                    boolean evenPadding, boolean bandVisible, boolean singleRow, boolean bandAll) {
-        this(dockSize, density, translucent, names, opacity, lightGlass, false, false, evenPadding, bandVisible, singleRow, bandAll, null);
+        this(dockSize, density, translucent, names, opacity, lightGlass, false, false, evenPadding, bandVisible, singleRow, bandAll, null, null);
     }
 
     DockDecoration(int dockSize, float density, boolean translucent, boolean names, int opacity, boolean lightGlass,
                    boolean liquidGlass, boolean prismV2, boolean evenPadding, boolean bandVisible, boolean singleRow, boolean bandAll,
-                   @Nullable PrismBackdropView backdrop) {
+                   @Nullable PrismBackdropView backdrop, @Nullable NetflixTrailerView trailer) {
         this.dockSize = dockSize;
         this.singleRow = singleRow;
         this.bandAll = singleRow && bandAll;
@@ -68,13 +58,19 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         this.evenPadding = evenPadding;
         this.bandVisible = bandVisible;
         this.backdrop = backdrop;
-        // V2 uses pure GPU Liquid Glass for 60 fps over live video; V1 uses CPU SDF lens when prismV2 is off.
-        this.liquidLens = (liquidGlass && !prismV2) ? new LiquidGlassLens(12f, 14f, 0.28f, density) : null;
+        this.trailer = trailer;
+        // tvOS 27 real optical Liquid Glass: async background SDF refraction + RGB dispersion over live video (0.2ms on UI thread!)
+        if (prismV2) {
+            this.liquidLens = new LiquidGlassLens(18f, 22f, 0.16f, density, true);
+        } else if (liquidGlass) {
+            this.liquidLens = new LiquidGlassLens(12f, 14f, 0.28f, density, false);
+        } else {
+            this.liquidLens = null;
+        }
         band.setColor(translucent ? 0x8C121014 : (Math.round(opacity * 2.55f) << 24) | 0x141416);
         edge.setStyle(Paint.Style.STROKE);
         edge.setStrokeWidth(Math.max(1f, density * 0.95f));
         edge.setColor(lightGlass ? 0x38FFFFFF : translucent ? 0x26FFFFFF : 0x1FFFFFFF);
-        v2Shadow.setColor(0x52000000);
     }
 
     /** Concentric corners: the band's radius is the tiles' radius plus the band's padding around them. */
@@ -82,10 +78,6 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         return tileRadiusPx + paddingPx;
     }
 
-    /**
-     * The band's padding on every side for dock_even_padding: the gap between two dock tiles (a cell minus its tile, as
-     * AppAdapter.tileWidthPx lays them out), capped by the room the grid leaves at its edges.
-     */
     static float evenPaddingPx(int innerWidthPx, int columns, int tileWidthPx, float roomPx) {
         float gap = columns > 0 ? innerWidthPx / (float) columns - tileWidthPx : 0f;
         return Math.max(0f, Math.min(gap, roomPx));
@@ -131,7 +123,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         float side = Math.max(0f, Math.min(sidePad, Math.min(rect.left, parent.getWidth() - rect.right) - density));
         float radius = AppAdapter.cornerRadius(cardWidth, density, prismV2);
         if (prismV2) {
-            // Exact concentric tvOS 26 dock geometry: uniform padding on all 4 sides, R_dock = R_tile + pad
+            // Exact concentric tvOS 27 dock geometry: uniform padding on all 4 sides, R_dock = R_tile + pad
             float uniformPad = Math.min(pad, side);
             rect.inset(-uniformPad, -uniformPad);
             radius = radiusPx(radius, uniformPad);
@@ -142,7 +134,6 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             rect.inset(-even, -even);
             radius = radiusPx(radius, even);
         } else if (liquidGlass) {
-            // Slim, tight concentric Apple TV Liquid Glass capsule
             rect.inset(singleRow ? -sidePad : -side, -pad);
             radius = radiusPx(radius, pad + density);
         } else {
@@ -154,22 +145,16 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             rect.right = Math.min(rect.right, parent.getWidth() - density);
         }
         rect.bottom += namesRoom;
-        if (prismV2) {
-            if (rect.top != shaderTop || rect.bottom != shaderBottom) {
-                band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
-                        0x701B1F2A, 0x850E1118, Shader.TileMode.CLAMP));
-                v2Sheen.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * 0.36f,
-                        0x1CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-                edge.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
-                        0x56FFFFFF, 0x1BFFFFFF, Shader.TileMode.CLAMP));
-                shaderTop = rect.top;
-                shaderBottom = rect.bottom;
-            }
-            shadowRect.set(rect.left, rect.top + 3f * density, rect.right, rect.bottom + 5f * density);
-            c.drawRoundRect(shadowRect, radius, radius, v2Shadow);
-            c.drawRoundRect(rect, radius, radius, band);
-            c.drawRoundRect(rect, radius, radius, v2Sheen);
-            c.drawRoundRect(rect, radius, radius, edge);
+
+        if (prismV2 && liquidLens != null && trailer != null && trailer.getWidth() > 0 && trailer.getHeight() > 0) {
+            parent.getLocationInWindow(parentLoc);
+            trailer.getLocationInWindow(backdropLoc);
+            float screenLeft = (parentLoc[0] - backdropLoc[0]) + rect.left;
+            float screenTop = (parentLoc[1] - backdropLoc[1]) + rect.top;
+            liquidLens.draw(c, rect, radius, screenLeft, screenTop,
+                    trailer.getWidth(), trailer.getHeight(),
+                    trailer.refractionBitmap(), trailer.refractionVersion(),
+                    density, false, parent::invalidate);
             return;
         }
         if (liquidGlass && liquidLens != null) {

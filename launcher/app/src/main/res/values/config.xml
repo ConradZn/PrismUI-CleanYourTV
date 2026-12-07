@@ -328,14 +328,14 @@
     <!-- Multi-layer Liquid Glass dock capsule with optical backdrop refraction
          (PrismUI theme: "dock_liquid_glass": true). Off by default. -->
     <bool name="dock_liquid_glass">false</bool>
-    <!-- Lift the dock slightly so the top edge of the next row of apps peeks out below it, tvOS 26 style
+    <!-- Lift the dock slightly so the top edge of the next row of apps peeks out below it, tvOS 27 style
          (PrismUI theme: "dock_peek_row": true). Off by default. -->
     <bool name="dock_peek_row">false</bool>
     <!-- Static per-app cinema backdrops and Prism fallback (PrismUI theme: "prism_backdrop": true). Off by default. -->
     <bool name="prism_backdrop">false</bool>
-    <!-- PrismUI V2: tvOS 26 6-app concentric GPU Liquid Glass dock, non-glowing focus, top-right clock+avatar
-         pill with slide-out Wi-Fi/Inputs/Settings menu bar, 5:3 styled icons, and auto-playing TMDB Netflix
-         trailers. Off by default. -->
+    <!-- PrismUI V2: tvOS 27 6-app concentric optical Liquid Glass dock, non-glowing focus, top-right clock+avatar
+         pill with slide-out Wi-Fi/Inputs/Settings menu bar, native service icons + 5:3 utility cards, and
+         auto-playing multi-service TMDB trailers. Off by default. -->
     <bool name="prism_v2">false</bool>
     <!-- Personal TMDB v3 API key for PrismUI V2 Netflix Top 10 trailers (supply in config.json on TV, never commit). -->
     <string name="tmdb_api_key" translatable="false"></string>

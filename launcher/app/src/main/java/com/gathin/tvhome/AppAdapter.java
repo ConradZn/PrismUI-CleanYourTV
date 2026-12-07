@@ -120,7 +120,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         return Math.round(tileWidthPx * DESIGN_H_DP / DESIGN_W_DP);
     }
 
-    /** tvOS 26 5:3 tile height when prismV2 is on, or standard 16:9 otherwise. */
+    /** tvOS 27 5:3 tile height when prismV2 is on, or standard 16:9 otherwise. */
     static int tileHeightPx(int tileWidthPx, boolean prismV2) {
         return prismV2 ? Math.round(tileWidthPx * 3f / 5f) : tileHeightPx(tileWidthPx);
     }
@@ -313,10 +313,15 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             if (!seen.add(pkg + '\n' + label)) continue;
             Drawable banner = null;
             if (prismV2 && card == null) {
-                banner = PrismIconPack.loadCustomIcon(ctx, themeDir, pkg);
-                if (banner == null) banner = PrismIconPack.builtInSystemCard(ctx, pkg);
-                if (banner == null) banner = bundledBanner(appBanners.get(pkg));
-                if (banner == null && !uniformTiles) banner = loadBanner(pm, ri);
+                if (PrismIconPack.isUtilityApp(ctx, pkg)) {
+                    // System / utility apps (Live TV, Media Center, Settings): use crisp custom 5:3 cards
+                    banner = PrismIconPack.loadCustomIcon(ctx, themeDir, pkg);
+                    if (banner == null) banner = PrismIconPack.builtInSystemCard(ctx, pkg);
+                } else {
+                    // Streaming services & third-party apps: keep original native TV banners
+                    banner = bundledBanner(appBanners.get(pkg));
+                    if (banner == null && !uniformTiles) banner = loadBanner(pm, ri);
+                }
                 if (banner == null) {
                     Drawable rawIcon = ri.loadIcon(pm);
                     banner = PrismIconPack.stylizeIcon(ctx, rawIcon, backdrop(rawIcon, dominantColor(rawIcon)));
@@ -691,6 +696,14 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     String packageAt(int position) {
         return position >= 0 && position < items.size() ? items.get(position).pkg : null;
+    }
+
+    List<String> installedPackages() {
+        List<String> pkgs = new ArrayList<>(items.size());
+        for (Entry e : items) {
+            if (e.kind == Entry.APP && e.pkg != null) pkgs.add(e.pkg);
+        }
+        return pkgs;
     }
 
     /** The tile's artwork, its banner or else its icon, for the cinematic shelf's backdrop (HeroArt). */
