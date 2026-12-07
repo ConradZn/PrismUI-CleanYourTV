@@ -17,13 +17,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Asynchronous physical Liquid Glass renderer (tvOS 27 style):
+ * Asynchronous optical Prism Glass renderer (tvOS 27-inspired):
  * Snell's law rounded-rectangle SDF curved bezel refraction, luminous prismatic RGB dispersion,
  * soft frosted crystal-clear optical interior, and bright directional Fresnel specular rim.
  *
  * <p>All CPU SDF pixel refraction runs off the UI thread on a shared background executor so
  * {@link #draw} is a single ~0.2 ms GPU bitmap blit — maintaining locked 60 fps D-pad navigation
- * even while live 720p hardware video refracts dynamically through the glass behind the dock.</p>
+ * even while live Full HD hardware video refracts dynamically through the glass behind the dock.</p>
  */
 final class LiquidGlassLens {
 

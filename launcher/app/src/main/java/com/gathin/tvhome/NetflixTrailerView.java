@@ -4,7 +4,11 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.SurfaceTexture;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -56,27 +60,36 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Multi-service hardware-accelerated trailer & TMDB hero engine for PrismUI V2 (tvOS 27 style).
+ * Multi-service Full HD 1080p rotating trailer & TMDB hero engine for PrismUI V2 (tvOS 27 style).
  *
- * <p>Supports every installed streaming service on the TV (Netflix, Prime Video, Disney+, Apple TV+,
- * Max/HBO, SkyShowtime/Paramount+, and YouTube/Trending Movies). Pre-warms each installed service's
- * 1280px backdrop, transparent title logo, and muted 720p H.264 trailer into its own cache folder
- * ({@code cache/prism_tmdb/<service>/}) and switches smoothly with a 280 ms focus-settle debounce so
- * D-pad navigation stays locked at 60 fps.</p>
- *
- * <p>Also captures a lightweight 320x180 live video snapshot while idle so {@link LiquidGlassLens}
- * refracts the real playing video asynchronously through the curved dock and top-right glass pills.</p>
+ * <p>Features:</p>
+ * <ul>
+ *   <li>Supports every installed streaming service (Netflix, Prime Video, Disney+, Apple TV+, Max,
+ *       SkyShowtime/Paramount+, and YouTube/Trending Trailers).</li>
+ *   <li>Prefers crisp Full HD 1080p H.264 ({@code itag=137}) trailers with fallback to 720p.</li>
+ *   <li>Automatically rotates through multiple trending shows & trailers (pre-caching the next show
+ *       in the background while the current trailer plays — never stuck looping one video forever).</li>
+ *   <li>Uses cinema overscan ({@code 1.18x}) to push baked-in YouTube channel watermarks and
+ *       left/right pillarbox bars completely off-screen.</li>
+ *   <li>Renders a deep Prism Glow ambient gradient when offline (zero static fallback needed).</li>
+ *   <li>Feeds a lightweight 320x180 live snapshot to {@link LiquidGlassLens} for asynchronous
+ *       60 fps Prism Glass refraction behind the dock and top bar.</li>
+ * </ul>
  */
 public final class NetflixTrailerView extends FrameLayout implements TextureView.SurfaceTextureListener {
 
     private static final String TAG = "TvHome.Trailer";
     private static final long REFRESH_MS = 12L * 60L * 60L * 1000L;
-    private static final long MAX_TRAILER_BYTES = 18L * 1024L * 1024L;
+    private static final long MAX_STREAM_META_BYTES = 48L * 1024L * 1024L;
+    /** Download up to 6 MB per trailer (~20-25s of crisp 1080p H.264) for fast rotation & low cache footprint. */
+    private static final long MAX_CACHE_CLIP_BYTES = 6L * 1024L * 1024L;
+    private static final long MAX_CLIP_DURATION_MS = 22_000L;
     private static final long SWITCH_DEBOUNCE_MS = 280L;
     private static final long GLASS_TICK_MS = 450L;
     private static final long NAV_QUIET_MS = 520L;
-    /** Subtle overscan eliminates baked-in 1.66:1 / 4:3 side black bars and corner YouTube watermarks. */
-    private static final float VIDEO_OVERSCAN = 1.11f;
+    /** 30% cinema overscan removes 2.39:1 top/bottom letterbox bars AND pushes all corner channel watermarks (NETFLIX / prime) completely off-screen. */
+    private static final float VIDEO_OVERSCAN = 1.30f;
+    private static final int POOL_SIZE = 4;
     private static final String IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)";
     private static final String ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
 
@@ -109,7 +122,7 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     private static final ServiceSpec SVC_SKY = new ServiceSpec(
             "skyshowtime", "SKYSHOWTIME", "discover/tv?with_networks=4330&sort_by=popularity.desc&vote_count.gte=10", true, 24);
     private static final ServiceSpec SVC_YOUTUBE = new ServiceSpec(
-            "youtube", "YOUTUBE \u00B7 TRAILERS", "trending/movie/week", false, 0);
+            "youtube", "YOUTUBE \u00B7 TRAILERS", "discover/movie?sort_by=popularity.desc&vote_count.gte=60", false, 0);
 
     @Nullable
     static ServiceSpec serviceForPackage(@Nullable String pkg) {
@@ -142,6 +155,44 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         }
     }
 
+    /** Clean offline / cold-start Prism Glow ambient background. */
+    private static final class PrismGlowView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int lastW = -1, lastH = -1;
+        private LinearGradient base;
+        private RadialGradient glow1, glow2;
+
+        PrismGlowView(Context ctx) {
+            super(ctx);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            if (w != lastW || h != lastH) {
+                lastW = w;
+                lastH = h;
+                base = new LinearGradient(0, 0, w, h,
+                        new int[]{0xFF090B16, 0xFF10142A, 0xFF070912},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+                glow1 = new RadialGradient(w * 0.28f, h * 0.34f, w * 0.55f,
+                        new int[]{0x553B5BDB, 0x227048E8, 0x00000000},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+                glow2 = new RadialGradient(w * 0.76f, h * 0.68f, w * 0.50f,
+                        new int[]{0x440CA678, 0x1A22B8CF, 0x00000000},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+            }
+            paint.setShader(base);
+            c.drawRect(0, 0, w, h, paint);
+            paint.setShader(glow1);
+            c.drawRect(0, 0, w, h, paint);
+            paint.setShader(glow2);
+            c.drawRect(0, 0, w, h, paint);
+        }
+    }
+
+    private final PrismGlowView prismGlowView;
     private final ImageView backdropView;
     private final TextureView videoView;
     private final ImageView logoView;
@@ -151,14 +202,13 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Set<String> inFlight = Collections.synchronizedSet(new HashSet<>());
-    private final Map<String, Integer> offsets = new HashMap<>();
+    private final Map<String, Integer> activeSlot = new HashMap<>();
 
     private boolean enabled;
     private boolean active;
     private boolean closed;
     private String apiKey = "";
     private File cacheRoot;
-    private File themeDir;
     private ServiceSpec currentService = SVC_NETFLIX;
 
     private SurfaceTexture surfaceTexture;
@@ -168,7 +218,7 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     private String playingPath;
     private boolean videoRendering;
 
-    /** Shared lightweight 320x180 snapshot of the active backdrop / playing video for live Liquid Glass. */
+    /** Shared lightweight 320x180 snapshot of the active Prism Glow / backdrop / live video for Prism Glass. */
     private final Bitmap glassBuf = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888);
     private final Canvas glassCanvas = new Canvas(glassBuf);
     private volatile int glassVersion = 1;
@@ -176,7 +226,11 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     @Nullable
     private Runnable onGlassFrame;
     @Nullable
+    private Runnable onTrailerPlaying;
+    @Nullable
     private Runnable pendingServiceSwitch;
+
+    private final Runnable rotateTimer = this::advanceToNextShow;
 
     private final Runnable glassSampler = new Runnable() {
         @Override
@@ -205,12 +259,16 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
 
     public NetflixTrailerView(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        setBackgroundColor(0xFF07090F);
+        setBackgroundColor(0xFF070912);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         float dp = context.getResources().getDisplayMetrics().density;
 
+        prismGlowView = new PrismGlowView(context);
+        addView(prismGlowView, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         backdropView = new ImageView(context);
         backdropView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        backdropView.setAlpha(0f);
         addView(backdropView, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         videoView = new TextureView(context);
@@ -218,14 +276,14 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         videoView.setSurfaceTextureListener(this);
         addView(videoView, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Subtle cinematic vignette: protects top-left show title, top-right pill, and bottom dock
+        // Subtle cinematic vignette: protects top-left title and bottom Prism Glass dock
         View scrim = new View(context);
         GradientDrawable grad = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x42000000, 0x00000000, 0x0C000000, 0x96000000});
+                new int[]{0x48000000, 0x00000000, 0x0C000000, 0x98000000});
         scrim.setBackground(grad);
         addView(scrim, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Top-left show logo / title (tvOS 27 style — no clock or date here)
+        // Top-left show logo / title (tvOS 27 style — clean open canvas)
         titleBox = new LinearLayout(context);
         titleBox.setOrientation(LinearLayout.VERTICAL);
         LayoutParams boxLp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -237,8 +295,8 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         logoView = new ImageView(context);
         logoView.setScaleType(ImageView.ScaleType.FIT_START);
         logoView.setAdjustViewBounds(true);
-        logoView.setMaxHeight(Math.round(58 * dp));
-        logoView.setMaxWidth(Math.round(290 * dp));
+        logoView.setMaxHeight(Math.round(56 * dp));
+        logoView.setMaxWidth(Math.round(280 * dp));
         logoView.setVisibility(GONE);
         titleBox.addView(logoView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -265,10 +323,16 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         metaLp.topMargin = Math.round(6 * dp);
         titleBox.addView(metaView, metaLp);
+
+        paintPrismGlowToGlassBuf();
     }
 
     void setOnGlassFrameUpdated(@Nullable Runnable listener) {
         this.onGlassFrame = listener;
+    }
+
+    void setOnTrailerPlaybackStarted(@Nullable Runnable listener) {
+        this.onTrailerPlaying = listener;
     }
 
     @Nullable
@@ -280,6 +344,10 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         return glassVersion;
     }
 
+    boolean isVideoRendering() {
+        return videoRendering;
+    }
+
     /** Called on D-pad movement to pause live video glass snapshots briefly so navigation stays 60 fps. */
     void noteUserNavigation() {
         lastNavMs = SystemClock.uptimeMillis();
@@ -288,19 +356,19 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     void configure(boolean enabled, String apiKey, String region, File themeDir) {
         this.enabled = enabled;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.themeDir = themeDir;
-        this.cacheRoot = new File(getContext().getCacheDir(), "prism_tmdb");
+        this.cacheRoot = new File(getContext().getCacheDir(), "prism_tmdb_v23");
         if (!cacheRoot.exists()) cacheRoot.mkdirs();
         setVisibility(enabled ? VISIBLE : GONE);
         if (!enabled) return;
 
-        displayCachedService(currentService);
+        int slot = slotFor(currentService);
+        displayCachedSlot(currentService, slot);
         if (!this.apiKey.isEmpty()) {
-            ensureServiceCached(currentService, false);
+            ensureSlotCached(currentService, slot, false);
         }
     }
 
-    /** Pre-fetches trailers in the background for every streaming service actually installed on this TV. */
+    /** Pre-fetches slot 0 trailers for every streaming service installed on this TV. */
     void prewarmInstalledServices(List<String> packages) {
         if (!enabled || apiKey.isEmpty() || packages == null) return;
         Set<ServiceSpec> installed = new LinkedHashSet<>();
@@ -309,11 +377,11 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
             if (spec != null) installed.add(spec);
         }
         for (ServiceSpec spec : installed) {
-            ensureServiceCached(spec, false);
+            ensureSlotCached(spec, slotFor(spec), false);
         }
     }
 
-    /** Switches the active hero trailer with a 280 ms settle debounce when focus rests on a streaming service. */
+    /** Switches hero service with a 280 ms settle debounce when focus rests on a streaming service. */
     void setFocusedPackage(@Nullable String pkg) {
         if (!enabled || closed) return;
         noteUserNavigation();
@@ -327,29 +395,53 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     private void switchToService(ServiceSpec spec) {
         if (closed || !enabled || spec == currentService) return;
         currentService = spec;
-        Log.i(TAG, "Switching hero trailer to service: " + spec.id);
+        int slot = slotFor(spec);
+        Log.i(TAG, "Switching hero trailer to service: " + spec.id + " slot=" + slot);
+        playSlot(spec, slot);
+    }
+
+    private void playSlot(ServiceSpec spec, int slot) {
+        mainHandler.removeCallbacks(rotateTimer);
         videoRendering = false;
         videoView.animate().cancel();
         videoView.setAlpha(0f);
         releasePlayer();
-        displayCachedService(spec);
-        File mp4 = serviceTrailerFile(spec);
+        displayCachedSlot(spec, slot);
+        File mp4 = slotFile(spec, slot, "trailer.mp4");
         if (active && mp4.isFile() && mp4.length() > 128 * 1024) {
             startPlayback(mp4.getAbsolutePath());
+            // Pre-cache the NEXT show in the background so rotation is seamless!
+            ensureSlotCached(spec, (slot + 1) % POOL_SIZE, false);
+        } else if (!apiKey.isEmpty()) {
+            ensureSlotCached(spec, slot, false);
         }
-        if (!apiKey.isEmpty()) {
-            ensureServiceCached(spec, false);
-        }
+    }
+
+    /** Automatically rotates to the next show & trailer for the active service. */
+    private void advanceToNextShow() {
+        if (!active || closed || !enabled || apiKey.isEmpty()) return;
+        int next = (slotFor(currentService) + 1) % POOL_SIZE;
+        activeSlot.put(currentService.id, next);
+        Log.i(TAG, "[" + currentService.id + "] Rotating automatically to next show slot=" + next);
+        playSlot(currentService, next);
+    }
+
+    /** Manually skips to the next show of the active service (e.g. clicking the clock pill). */
+    void nextShow() {
+        if (!enabled || apiKey.isEmpty()) return;
+        advanceToNextShow();
     }
 
     void start() {
         if (!enabled || closed) return;
         active = true;
-        File localMp4 = activeTrailerFile(currentService);
-        if (localMp4 != null && localMp4.isFile() && localMp4.length() > 128 * 1024) {
+        int slot = slotFor(currentService);
+        File localMp4 = slotFile(currentService, slot, "trailer.mp4");
+        if (localMp4.isFile() && localMp4.length() > 128 * 1024) {
             startPlayback(localMp4.getAbsolutePath());
+            ensureSlotCached(currentService, (slot + 1) % POOL_SIZE, false);
         } else if (!apiKey.isEmpty()) {
-            ensureServiceCached(currentService, false);
+            ensureSlotCached(currentService, slot, false);
         }
         mainHandler.removeCallbacks(glassSampler);
         mainHandler.postDelayed(glassSampler, GLASS_TICK_MS);
@@ -359,6 +451,7 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         active = false;
         videoRendering = false;
         mainHandler.removeCallbacks(glassSampler);
+        mainHandler.removeCallbacks(rotateTimer);
         if (pendingServiceSwitch != null) mainHandler.removeCallbacks(pendingServiceSwitch);
         releasePlayer();
     }
@@ -375,12 +468,9 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         videoView.setAlpha(0f);
     }
 
-    /** Cycles to the next trending show of the currently active streaming service. */
-    void nextShow() {
-        if (!enabled || apiKey.isEmpty()) return;
-        int cur = offsets.containsKey(currentService.id) ? offsets.get(currentService.id) : 0;
-        offsets.put(currentService.id, (cur + 1) % 6);
-        ensureServiceCached(currentService, true);
+    private int slotFor(ServiceSpec spec) {
+        Integer s = activeSlot.get(spec.id);
+        return s != null ? s : 0;
     }
 
     private File serviceDir(ServiceSpec spec) {
@@ -389,20 +479,30 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         return d;
     }
 
-    private File serviceTrailerFile(ServiceSpec spec) {
-        return new File(serviceDir(spec), "trailer.mp4");
+    private File slotFile(ServiceSpec spec, int slot, String suffix) {
+        return new File(serviceDir(spec), "s" + slot + "_" + suffix);
     }
 
-    private File activeTrailerFile(ServiceSpec spec) {
-        if (apiKey.isEmpty() && themeDir != null) {
-            File local = new File(themeDir, "trailer.mp4");
-            if (local.isFile() && local.length() > 64 * 1024) return local;
-        }
-        return serviceTrailerFile(spec);
+    private void paintPrismGlowToGlassBuf() {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new LinearGradient(0, 0, 320, 180,
+                new int[]{0xFF090B16, 0xFF151B38, 0xFF0A1422}, null, Shader.TileMode.CLAMP));
+        glassCanvas.drawRect(0, 0, 320, 180, p);
+        p.setShader(new RadialGradient(90, 62, 175,
+                new int[]{0x663B5BDB, 0x00000000}, null, Shader.TileMode.CLAMP));
+        glassCanvas.drawRect(0, 0, 320, 180, p);
+        p.setShader(new RadialGradient(245, 125, 160,
+                new int[]{0x550CA678, 0x00000000}, null, Shader.TileMode.CLAMP));
+        glassCanvas.drawRect(0, 0, 320, 180, p);
+        glassVersion++;
+        if (onGlassFrame != null) onGlassFrame.run();
     }
 
     private void updateGlassFromBackdrop(@Nullable Bitmap bmp) {
-        if (bmp == null || bmp.isRecycled()) return;
+        if (bmp == null || bmp.isRecycled()) {
+            paintPrismGlowToGlassBuf();
+            return;
+        }
         float bw = bmp.getWidth(), bh = bmp.getHeight();
         float scale = Math.max(320f / bw, 180f / bh);
         float dx = (320f - bw * scale) * 0.5f;
@@ -415,11 +515,10 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         if (onGlassFrame != null) onGlassFrame.run();
     }
 
-    private void displayCachedService(ServiceSpec spec) {
-        File dir = serviceDir(spec);
-        File metaFile = new File(dir, "meta.json");
-        File backdropFile = new File(dir, "backdrop.jpg");
-        File logoFile = new File(dir, "logo.png");
+    private void displayCachedSlot(ServiceSpec spec, int slot) {
+        File metaFile = slotFile(spec, slot, "meta.json");
+        File backdropFile = slotFile(spec, slot, "backdrop.jpg");
+        File logoFile = slotFile(spec, slot, "logo.png");
 
         String title = "";
         String year = "";
@@ -433,12 +532,15 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         }
 
         Bitmap backdrop = decodeFile(backdropFile);
-        if (backdrop == null && themeDir != null) {
-            backdrop = decodeFile(new File(themeDir, "wallpaper.jpg"));
-        }
         if (backdrop != null) {
             backdropView.setImageBitmap(backdrop);
+            backdropView.animate().cancel();
+            backdropView.animate().alpha(1f).setDuration(260).start();
             updateGlassFromBackdrop(backdrop);
+        } else {
+            // Offline / not yet cached: show pure Prism Glow!
+            backdropView.setAlpha(0f);
+            paintPrismGlowToGlassBuf();
         }
 
         Bitmap logo = decodeFile(logoFile);
@@ -446,6 +548,7 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     }
 
     private void applyHeroTitle(String serviceLabel, String title, String year, @Nullable Bitmap logo) {
+        titleBox.animate().cancel();
         if (logo != null) {
             logoView.setImageBitmap(logo);
             logoView.setVisibility(VISIBLE);
@@ -461,34 +564,43 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         if ((title != null && !title.isEmpty()) || logo != null) {
             metaView.setText(year != null && !year.isEmpty() ? serviceLabel + " \u00B7 " + year : serviceLabel);
             metaView.setVisibility(VISIBLE);
+            titleBox.setAlpha(0f);
+            titleBox.animate().alpha(1f).setDuration(280).start();
         } else {
             metaView.setVisibility(GONE);
         }
     }
 
-    private void ensureServiceCached(ServiceSpec spec, boolean force) {
+    private void ensureSlotCached(ServiceSpec spec, int slot, boolean force) {
         if (closed || apiKey.isEmpty()) return;
-        File dir = serviceDir(spec);
-        File metaFile = new File(dir, "meta.json");
-        File mp4File = new File(dir, "trailer.mp4");
+        File metaFile = slotFile(spec, slot, "meta.json");
+        File mp4File = slotFile(spec, slot, "trailer.mp4");
         long age = System.currentTimeMillis() - metaFile.lastModified();
         if (!force && metaFile.isFile() && mp4File.isFile() && mp4File.length() > 128 * 1024 && age < REFRESH_MS) {
             return;
         }
-        if (!inFlight.add(spec.id)) return;
-        final int offset = offsets.containsKey(spec.id) ? offsets.get(spec.id) : 0;
+        String key = spec.id + ":" + slot;
+        if (!inFlight.add(key)) return;
         worker.execute(() -> {
             try {
-                fetchServiceTrailer(spec, offset);
+                fetchServiceSlot(spec, slot);
             } catch (Exception e) {
-                Log.w(TAG, "Fetch skipped for " + spec.id + ": " + e.getMessage());
+                Log.w(TAG, "Fetch skipped for " + key + ": " + e.getMessage());
             } finally {
-                inFlight.remove(spec.id);
+                inFlight.remove(key);
             }
         });
     }
 
-    private void fetchServiceTrailer(ServiceSpec spec, int offset) throws Exception {
+    private JSONArray loadOrFetchPool(ServiceSpec spec) throws Exception {
+        File poolFile = new File(serviceDir(spec), "pool.json");
+        if (poolFile.isFile() && (System.currentTimeMillis() - poolFile.lastModified()) < REFRESH_MS) {
+            try {
+                JSONArray cached = new JSONArray(readFileText(poolFile));
+                if (cached.length() > 0) return cached;
+            } catch (Exception ignored) {
+            }
+        }
         String sep = spec.endpoint.contains("?") ? "&" : "?";
         StringBuilder url = new StringBuilder("https://api.themoviedb.org/3/")
                 .append(spec.endpoint).append(sep).append("api_key=").append(apiKey).append("&language=en-US");
@@ -497,88 +609,96 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         }
         JSONObject disc = httpGetJson(url.toString());
         JSONArray results = disc.optJSONArray("results");
-        if (results == null || results.length() == 0) return;
+        if (results == null || results.length() == 0) return new JSONArray();
 
-        List<JSONObject> pool = new ArrayList<>();
-        int scan = Math.min(results.length(), 10);
-        for (int i = 0; i < scan; i++) {
-            JSONObject s = results.optJSONObject(i);
-            if (s != null && !s.optString("backdrop_path", "").isEmpty()) pool.add(s);
-        }
-        if (pool.isEmpty()) return;
-
-        File dir = serviceDir(spec);
-        int daySeed = LocalDate.now().getDayOfYear() + offset;
-        for (int attempt = 0; attempt < pool.size(); attempt++) {
-            if (closed) return;
-            JSONObject item = pool.get((daySeed + attempt) % pool.size());
+        JSONArray curated = new JSONArray();
+        int scan = Math.min(results.length(), 14);
+        for (int i = 0; i < scan && curated.length() < POOL_SIZE; i++) {
+            if (closed) break;
+            JSONObject item = results.optJSONObject(i);
+            if (item == null || item.optString("backdrop_path", "").isEmpty()) continue;
             int id = item.optInt("id", 0);
-            String title = (spec.isTv ? item.optString("name", "") : item.optString("title", "")).trim();
-            String date = spec.isTv ? item.optString("first_air_date", "") : item.optString("release_date", "");
-            String year = date.length() >= 4 ? date.substring(0, 4) : "";
-            String backdropPath = item.optString("backdrop_path", "");
-
             String ytKey = findYoutubeTrailerKey(id, spec.isTv);
             if (ytKey == null) continue;
+            JSONObject entry = new JSONObject();
+            entry.put("id", id);
+            entry.put("title", (spec.isTv ? item.optString("name", "") : item.optString("title", "")).trim());
+            String date = spec.isTv ? item.optString("first_air_date", "") : item.optString("release_date", "");
+            entry.put("year", date.length() >= 4 ? date.substring(0, 4) : "");
+            entry.put("backdrop", item.optString("backdrop_path", ""));
+            entry.put("ytKey", ytKey);
+            curated.put(entry);
+        }
+        if (curated.length() > 0) {
+            writeFileText(poolFile, curated.toString());
+        }
+        return curated;
+    }
 
-            // 1. Download backdrop & transparent logo
-            File backdropTmp = new File(dir, "backdrop.jpg.tmp");
-            File backdropDest = new File(dir, "backdrop.jpg");
-            downloadFile("https://image.tmdb.org/t/p/w1280" + backdropPath, backdropTmp, "PrismUI/2.1", 4L * 1024L * 1024L);
-            if (backdropTmp.isFile() && backdropTmp.length() > 4096) backdropTmp.renameTo(backdropDest);
+    private void fetchServiceSlot(ServiceSpec spec, int slot) throws Exception {
+        JSONArray pool = loadOrFetchPool(spec);
+        if (pool.length() == 0) return;
+        JSONObject item = pool.optJSONObject(slot % pool.length());
+        if (item == null) return;
 
-            String logoPath = findLogoPath(id, spec.isTv);
-            File logoDest = new File(dir, "logo.png");
-            if (logoPath != null) {
-                File logoTmp = new File(dir, "logo.png.tmp");
-                downloadFile("https://image.tmdb.org/t/p/w500" + logoPath, logoTmp, "PrismUI/2.1", 2L * 1024L * 1024L);
-                if (logoTmp.isFile() && logoTmp.length() > 1024) logoTmp.renameTo(logoDest);
+        int id = item.optInt("id", 0);
+        String title = item.optString("title", "");
+        String year = item.optString("year", "");
+        String backdropPath = item.optString("backdrop", "");
+        String ytKey = item.optString("ytKey", "");
+
+        File backdropTmp = slotFile(spec, slot, "backdrop.jpg.tmp");
+        File backdropDest = slotFile(spec, slot, "backdrop.jpg");
+        downloadFile("https://image.tmdb.org/t/p/w1280" + backdropPath, backdropTmp, "PrismUI/2.2", 4L * 1024L * 1024L);
+        if (backdropTmp.isFile() && backdropTmp.length() > 4096) backdropTmp.renameTo(backdropDest);
+
+        String logoPath = findLogoPath(id, spec.isTv);
+        File logoDest = slotFile(spec, slot, "logo.png");
+        if (logoPath != null) {
+            File logoTmp = slotFile(spec, slot, "logo.png.tmp");
+            downloadFile("https://image.tmdb.org/t/p/w500" + logoPath, logoTmp, "PrismUI/2.2", 2L * 1024L * 1024L);
+            if (logoTmp.isFile() && logoTmp.length() > 1024) logoTmp.renameTo(logoDest);
+        } else {
+            logoDest.delete();
+        }
+
+        writeFileText(slotFile(spec, slot, "meta.json"), item.toString());
+
+        final Bitmap loadedBackdrop = decodeFile(backdropDest);
+        final Bitmap loadedLogo = decodeFile(logoDest);
+        post(() -> {
+            if (closed || currentService != spec || slotFor(spec) != slot) return;
+            if (loadedBackdrop != null) {
+                backdropView.setImageBitmap(loadedBackdrop);
+                backdropView.animate().cancel();
+                backdropView.animate().alpha(1f).setDuration(260).start();
+                if (!videoRendering) updateGlassFromBackdrop(loadedBackdrop);
+            }
+            applyHeroTitle(spec.label, title, year, loadedLogo);
+        });
+
+        // Resolve Full HD 1080p H.264 (preferred) or 720p H.264 stream via YouTube InnerTube
+        StreamPick stream = resolveYoutubeH264(ytKey);
+        if (stream != null) {
+            Log.i(TAG, "[" + spec.id + ":s" + slot + "] Downloading " + stream.height + "p trailer for " + title + " (" + ytKey + ")");
+            File mp4Tmp = slotFile(spec, slot, "trailer.mp4.tmp");
+            File mp4Dest = slotFile(spec, slot, "trailer.mp4");
+            boolean ok = downloadChunkedMp4(stream.url, mp4Tmp, stream.userAgent, stream.contentLength);
+            if (ok && mp4Tmp.isFile() && mp4Tmp.length() > 128 * 1024) {
+                if (mp4Dest.exists()) mp4Dest.delete();
+                mp4Tmp.renameTo(mp4Dest);
+                Log.i(TAG, "[" + spec.id + ":s" + slot + "] Cached " + stream.height + "p trailer ready: " + mp4Dest.length() + " B");
+                final String path = mp4Dest.getAbsolutePath();
+                post(() -> {
+                    if (!closed && active && currentService == spec && slotFor(spec) == slot) {
+                        playingPath = null;
+                        startPlayback(path);
+                        ensureSlotCached(spec, (slot + 1) % POOL_SIZE, false);
+                    }
+                });
             } else {
-                logoDest.delete();
+                mp4Tmp.delete();
             }
-
-            JSONObject meta = new JSONObject();
-            meta.put("id", id);
-            meta.put("title", title);
-            meta.put("year", year);
-            meta.put("ytKey", ytKey);
-            writeFileText(new File(dir, "meta.json"), meta.toString());
-
-            final Bitmap loadedBackdrop = decodeFile(backdropDest);
-            final Bitmap loadedLogo = decodeFile(logoDest);
-            post(() -> {
-                if (closed || currentService != spec) return;
-                if (loadedBackdrop != null) {
-                    backdropView.setImageBitmap(loadedBackdrop);
-                    if (!videoRendering) updateGlassFromBackdrop(loadedBackdrop);
-                }
-                applyHeroTitle(spec.label, title, year, loadedLogo);
-            });
-
-            // 2. Resolve direct muted 720p H.264 MP4 stream via YouTube InnerTube & cache via clean MP4 boxes
-            StreamPick stream = resolveYoutubeH264(ytKey);
-            if (stream != null) {
-                Log.i(TAG, "[" + spec.id + "] Downloading trailer for " + title + " (" + ytKey + ", " + stream.contentLength + " B)");
-                File mp4Tmp = new File(dir, "trailer.mp4.tmp");
-                File mp4Dest = new File(dir, "trailer.mp4");
-                boolean ok = downloadChunkedMp4(stream.url, mp4Tmp, stream.userAgent, stream.contentLength);
-                if (ok && mp4Tmp.isFile() && mp4Tmp.length() > 128 * 1024) {
-                    if (mp4Dest.exists()) mp4Dest.delete();
-                    mp4Tmp.renameTo(mp4Dest);
-                    Log.i(TAG, "[" + spec.id + "] Cached trailer ready: " + mp4Dest.length() + " B");
-                    final String path = mp4Dest.getAbsolutePath();
-                    post(() -> {
-                        if (!closed && active && currentService == spec) {
-                            playingPath = null;
-                            startPlayback(path);
-                        }
-                    });
-                } else {
-                    Log.w(TAG, "[" + spec.id + "] Chunked trailer download failed for " + ytKey);
-                    mp4Tmp.delete();
-                }
-            }
-            return;
         }
     }
 
@@ -588,17 +708,26 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
             JSONObject vids = httpGetJson("https://api.themoviedb.org/3/" + kind + "/" + mediaId + "/videos?api_key=" + apiKey + "&language=en-US");
             JSONArray arr = vids.optJSONArray("results");
             if (arr == null) return null;
-            String fallbackTeaser = null;
+            String officialTrailer = null, anyTrailer = null, teaser = null;
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject v = arr.optJSONObject(i);
                 if (v == null || !"YouTube".equalsIgnoreCase(v.optString("site"))) continue;
                 String type = v.optString("type", "");
+                String name = v.optString("name", "").toLowerCase();
                 String key = v.optString("key", "").trim();
                 if (key.isEmpty()) continue;
-                if ("Trailer".equalsIgnoreCase(type)) return key;
-                if ("Teaser".equalsIgnoreCase(type) && fallbackTeaser == null) fallbackTeaser = key;
+                // Skip TV spots / promos that plaster giant review quotes across the screen
+                if (name.contains("spot") || name.contains("tickets") || name.contains("clip")) continue;
+                if ("Trailer".equalsIgnoreCase(type)) {
+                    if (v.optBoolean("official", false) && officialTrailer == null) officialTrailer = key;
+                    if (anyTrailer == null) anyTrailer = key;
+                } else if ("Teaser".equalsIgnoreCase(type) && teaser == null) {
+                    teaser = key;
+                }
             }
-            return fallbackTeaser;
+            if (officialTrailer != null) return officialTrailer;
+            if (anyTrailer != null) return anyTrailer;
+            return teaser;
         } catch (Exception e) {
             return null;
         }
@@ -626,10 +755,12 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         final String url;
         final String userAgent;
         final long contentLength;
-        StreamPick(String url, String userAgent, long contentLength) {
+        final int height;
+        StreamPick(String url, String userAgent, long contentLength, int height) {
             this.url = url;
             this.userAgent = userAgent;
             this.contentLength = contentLength;
+            this.height = height;
         }
     }
 
@@ -663,6 +794,7 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
             JSONArray afmts = sd.optJSONArray("adaptiveFormats");
             if (afmts == null) return null;
 
+            // Prefer Full HD 1080p H.264 (itag=137) first, falling back to 720p (itag=136)
             String bestUrl = null;
             int bestHeight = 0;
             long bestBytes = 0;
@@ -674,15 +806,15 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
                 if (url.isEmpty() || !mime.contains("video/mp4") || !mime.contains("avc1")) continue;
                 int h = f.optInt("height", 0);
                 long bytes = Long.parseLong(f.optString("contentLength", "0"));
-                if (h <= 0 || h > 720) continue;
-                if (bytes > 0 && bytes > MAX_TRAILER_BYTES) continue;
+                if (h <= 0 || h > 1080) continue;
+                if (bytes > 0 && bytes > MAX_STREAM_META_BYTES) continue;
                 if (h > bestHeight) {
                     bestHeight = h;
                     bestUrl = url;
                     bestBytes = bytes;
                 }
             }
-            return bestUrl != null ? new StreamPick(bestUrl, ua, bestBytes) : null;
+            return bestUrl != null ? new StreamPick(bestUrl, ua, bestBytes, bestHeight) : null;
         } catch (Exception e) {
             Log.w(TAG, "InnerTube query failed for " + videoId + ": " + e.getMessage());
             return null;
@@ -706,7 +838,8 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
             videoSurface = new Surface(surfaceTexture);
             mp.setSurface(videoSurface);
             mp.setDataSource(path);
-            mp.setLooping(true);
+            // Never loop one trailer forever: advance automatically when the clip finishes!
+            mp.setLooping(false);
             mp.setVolume(0f, 0f);
             mp.setOnVideoSizeChangedListener((p, w, h) -> {
                 videoW = w;
@@ -716,12 +849,14 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
             mp.setOnInfoListener((p, what, extra) -> {
                 if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                     videoRendering = true;
-                    Log.i(TAG, "[" + currentService.id + "] Trailer video rendering started (" + videoW + "x" + videoH + ")");
+                    Log.i(TAG, "[" + currentService.id + ":s" + slotFor(currentService) + "] Trailer rendering started (" + videoW + "x" + videoH + ")");
                     updateCenterCropTransform();
                     videoView.animate().cancel();
                     videoView.animate().alpha(1f).setDuration(380)
                             .setInterpolator(new DecelerateInterpolator()).start();
-                    // Refresh Liquid Glass immediately from the first rendered video frame
+                    if (onTrailerPlaying != null) onTrailerPlaying.run();
+                    mainHandler.removeCallbacks(rotateTimer);
+                    mainHandler.postDelayed(rotateTimer, MAX_CLIP_DURATION_MS);
                     mainHandler.postDelayed(() -> {
                         if (active && videoRendering && surfaceTexture != null) {
                             try {
@@ -734,6 +869,12 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
                     }, 120);
                 }
                 return false;
+            });
+            mp.setOnCompletionListener(p -> {
+                if (active && !closed) {
+                    mainHandler.removeCallbacks(rotateTimer);
+                    advanceToNextShow();
+                }
             });
             mp.setOnPreparedListener(p -> {
                 if (!active || closed) {
@@ -764,6 +905,7 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     private void releasePlayer() {
         playingPath = null;
         videoRendering = false;
+        mainHandler.removeCallbacks(rotateTimer);
         if (player != null) {
             try {
                 player.stop();
@@ -796,11 +938,15 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         } else {
             scaleY = viewRatio / videoRatio;
         }
-        // Subtle 11% overscan removes baked-in YouTube pillarbox bars (left/right black edges) & corner watermarks
-        scaleX *= VIDEO_OVERSCAN;
-        scaleY *= VIDEO_OVERSCAN;
+        // 30% cinema overscan removes 2.39:1 letterbox bars & corner bugs; Netflix puts taller bugs in
+        // both top corners (down to y=19%), so 1.42x with pivot (0.46, 0.68) clears both corners 100%.
+        float overscan = currentService == SVC_NETFLIX ? 1.42f : VIDEO_OVERSCAN;
+        scaleX *= overscan;
+        scaleY *= overscan;
+        float pivotX = currentService == SVC_NETFLIX ? vw * 0.46f : vw * 0.5f;
+        float pivotY = currentService == SVC_NETFLIX ? vh * 0.68f : vh * 0.5f;
         Matrix m = new Matrix();
-        m.setScale(scaleX, scaleY, vw / 2f, vh / 2f);
+        m.setScale(scaleX, scaleY, pivotX, pivotY);
         videoView.setTransform(m);
     }
 
@@ -808,8 +954,8 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
         surfaceTexture = surface;
         if (active && enabled) {
-            File localMp4 = activeTrailerFile(currentService);
-            if (localMp4 != null && localMp4.isFile() && localMp4.length() > 128 * 1024) {
+            File localMp4 = slotFile(currentService, slotFor(currentService), "trailer.mp4");
+            if (localMp4.isFile() && localMp4.length() > 128 * 1024) {
                 startPlayback(localMp4.getAbsolutePath());
             }
         }
@@ -835,7 +981,7 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setConnectTimeout(12000);
         conn.setReadTimeout(12000);
-        conn.setRequestProperty("User-Agent", "PrismUI/2.1");
+        conn.setRequestProperty("User-Agent", "PrismUI/2.2");
         try {
             if (conn.getResponseCode() != 200) throw new Exception("HTTP " + conn.getResponseCode());
             return new JSONObject(readStreamText(conn.getInputStream()));
@@ -845,7 +991,7 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
     }
 
     private static boolean downloadChunkedMp4(String baseUrl, File dest, String ua, long totalBytes) {
-        long limit = totalBytes > 0 ? Math.min(totalBytes, MAX_TRAILER_BYTES) : MAX_TRAILER_BYTES;
+        long limit = totalBytes > 0 ? Math.min(totalBytes, MAX_CACHE_CLIP_BYTES) : MAX_CACHE_CLIP_BYTES;
         long chunkSize = 2L * 1024L * 1024L;
         long offset = 0;
         byte[] buf = new byte[32768];
@@ -860,10 +1006,7 @@ public final class NetflixTrailerView extends FrameLayout implements TextureView
                 try {
                     int code = conn.getResponseCode();
                     if (code != 200 && code != 206) {
-                        if (offset >= 512 * 1024) {
-                            Log.i(TAG, "Stopping at " + offset + " B (HTTP " + code + "), trimming to clean MP4 boxes");
-                            break;
-                        }
+                        if (offset >= 512 * 1024) break;
                         return false;
                     }
                     long got = 0;

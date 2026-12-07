@@ -15,9 +15,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 /**
- * Real optical tvOS 27 Liquid Glass capsule drawable for the top-right clock+avatar pill and
- * slide-out Menu Bar. Uses asynchronous {@link LiquidGlassLens} refraction of the live trailer
- * frame behind the pill for zero-jank 60 fps navigation.
+ * Optical Prism Glass capsule drawable for the top-right clock+avatar pill and slide-out Menu Bar.
+ * Uses asynchronous {@link LiquidGlassLens} refraction of the live trailer frame behind the pill
+ * for zero-jank 60 fps navigation.
  */
 final class PrismGlassDrawable extends Drawable {
 

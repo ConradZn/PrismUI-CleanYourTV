@@ -12,7 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 
-/** Draws the tvOS 27 style Liquid Glass capsule (or standard band) behind the dock row. */
+/** Draws the tvOS 27-inspired Prism Glass capsule (or standard band) behind the dock row. */
 public class DockDecoration extends RecyclerView.ItemDecoration {
 
     private final int dockSize;

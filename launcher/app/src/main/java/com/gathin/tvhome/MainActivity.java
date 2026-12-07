@@ -227,6 +227,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private View prismTopBar, prismMenuBar, prismClockPill;
     private TextView prismBtnWifi, prismBtnInputs, prismBtnSettings;
     private boolean prismMenuOpen;
+    private final Runnable hidePrismTopBar = () -> {
+        if (!prismV2 || prismMenuOpen || prismTopBar == null || !netflixTrailer.isVideoRendering()) return;
+        prismTopBar.animate().cancel();
+        prismTopBar.animate().alpha(0f).translationY(-10f * this.density)
+                .setDuration(320)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    };
     private String vpnApp;
     /** vpn_pill: the VPN shown as its own pill (btnVpn) instead of a badge in the network pill. Off with top_menu. */
     private boolean vpnPill;
@@ -1388,6 +1396,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         wallpaperPlayer.stop();
         prismBackdrop.stop();
         netflixTrailer.stop();
+        handler.removeCallbacks(hidePrismTopBar);
         stopAmbientAnimation();
         hero.animate().cancel();
         ambient.animate().cancel();
@@ -1906,6 +1915,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         lastFocusedKey = adapter.keyAt(position);
         if (prismV2) {
             if (prismMenuOpen) closePrismMenuBar(false);
+            showPrismTopBarTemporarily();
             netflixTrailer.setFocusedPackage(adapter.packageAt(position));
             View item = (View) card.getParent();
             if (dockRow && (singleRow || position < COLUMNS)) {
@@ -4270,8 +4280,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
         netflixTrailer.setOnGlassFrameUpdated(() -> {
             grid.invalidate();
-            if (prismClockPill != null) prismClockPill.invalidate();
+            if (prismClockPill != null && prismTopBar.getAlpha() > 0.02f) prismClockPill.invalidate();
             if (prismMenuBar != null && prismMenuBar.getVisibility() == View.VISIBLE) prismMenuBar.invalidate();
+        });
+        netflixTrailer.setOnTrailerPlaybackStarted(() -> {
+            if (!prismMenuOpen) {
+                handler.removeCallbacks(hidePrismTopBar);
+                handler.postDelayed(hidePrismTopBar, 1800L);
+            }
         });
 
         // Clock format parity with Launcher settings
@@ -4355,8 +4371,26 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         target.setImageResource(R.drawable.ic_prism_avatar_fallback);
     }
 
+    private void showPrismTopBarTemporarily() {
+        if (prismTopBar == null) return;
+        handler.removeCallbacks(hidePrismTopBar);
+        prismTopBar.animate().cancel();
+        if (prismTopBar.getAlpha() < 0.99f || Math.abs(prismTopBar.getTranslationY()) > 0.5f) {
+            prismTopBar.animate().alpha(1f).translationY(0f)
+                    .setDuration(160)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        }
+        if (!prismMenuOpen) {
+            handler.postDelayed(hidePrismTopBar, 2400L);
+        }
+    }
+
     private void openPrismMenuBar() {
         if (prismMenuBar == null) return;
+        handler.removeCallbacks(hidePrismTopBar);
+        prismTopBar.animate().cancel();
+        prismTopBar.animate().alpha(1f).translationY(0f).setDuration(150).start();
         prismMenuOpen = true;
         prismMenuBar.animate().cancel();
         prismMenuBar.setVisibility(View.VISIBLE);
@@ -4391,6 +4425,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (focusDock) {
             focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
+            handler.removeCallbacks(hidePrismTopBar);
+            handler.postDelayed(hidePrismTopBar, 2200L);
         }
     }
 }
