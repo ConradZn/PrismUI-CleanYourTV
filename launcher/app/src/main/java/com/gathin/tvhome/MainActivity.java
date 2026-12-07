@@ -61,12 +61,14 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.animation.AnimationUtils;
+import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LayoutAnimationController;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.PopupWindow;
+import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -220,6 +222,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private SkyView sky;
     /** Optional animated prismatic ambient backdrop (prism_backdrop); off by default. */
     private PrismBackdropView prismBackdrop;
+    private NetflixTrailerView netflixTrailer;
+    private boolean prismV2;
+    private View prismTopBar, prismMenuBar, prismClockPill;
+    private TextView prismBtnWifi, prismBtnInputs, prismBtnSettings;
+    private boolean prismMenuOpen;
     private String vpnApp;
     /** vpn_pill: the VPN shown as its own pill (btnVpn) instead of a badge in the network pill. Off with top_menu. */
     private boolean vpnPill;
@@ -519,18 +526,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
+        prismV2 = cfg.prismV2;
+        netflixTrailer = findViewById(R.id.netflixTrailer);
+        netflixTrailer.configure(prismV2, cfg.tmdbApiKey, cfg.tmdbRegion, Config.dir(this));
         prismBackdrop = findViewById(R.id.prismBackdrop);
-        prismBackdrop.configure(cfg.prismBackdrop, Config.dir(this));
+        prismBackdrop.configure(!prismV2 && cfg.prismBackdrop, Config.dir(this));
         glass = findViewById(R.id.glass);
         glass.setStyle(cfg.glassStyle);
         if (festive) glass.setAccent(festival.accentColor());
+        if (prismV2) glass.setVisibility(View.GONE);
         ambient = findViewById(R.id.ambient);
         // The glow is one bitmap, so its alpha can be applied while drawing it. Otherwise every frame of
         // a fade renders it into a full-screen offscreen buffer first.
         ambient.forceHasOverlappingRendering(false);
-        ambientGlow = cfg.ambientGlow;
+        ambientGlow = !prismV2 && cfg.ambientGlow;
         glowSnap = cfg.glowSnap;
-        appGlow = cfg.appGlow;
+        appGlow = !prismV2 && cfg.appGlow;
         if (!ambientGlow) ambient.setVisibility(View.GONE);
         heroName = findViewById(R.id.heroName);
         hero = findViewById(R.id.hero);
@@ -540,7 +551,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         heroMeta = findViewById(R.id.heroMeta);
         heroDots = findViewById(R.id.heroDots);
         heroArt = findViewById(R.id.heroArt);
-        cinematic = cfg.cinematicHome;
+        cinematic = !prismV2 && cfg.cinematicHome;
         glowStyle = cfg.glowStyle;
         heroDotsShown = cfg.cinematicDots;
         cinematicWhiteFocus = cfg.cinematicWhiteFocus;
@@ -548,7 +559,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (cinematic) setUpCinematicShelf(cfg.cinematicScrim);
         // dock_title false: the name above the dock (and the cinematic lines under it) never shows; the glow
         // still follows the dock.
-        if (!cfg.dockTitle) hero.setVisibility(View.GONE);
+        if (prismV2 || !cfg.dockTitle) hero.setVisibility(View.GONE);
         greeting = findViewById(R.id.greeting);
         clockBlock = findViewById(R.id.leftBlock);
         clockRefresh = new ClockRefresh(clockBlock);
@@ -695,8 +706,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         });
         if (dockRow) {
-            grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockLiquidGlass, cfg.dockEvenPadding, cfg.dockBand,
-                    singleRow, cfg.dockBandAll, cfg.dockLiquidGlass ? prismBackdrop : null));
+            grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockLiquidGlass, prismV2, cfg.dockEvenPadding, cfg.dockBand,
+                    singleRow, cfg.dockBandAll, (!prismV2 && cfg.dockLiquidGlass) ? prismBackdrop : null));
         }
         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
@@ -719,15 +730,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // Item height follows the tile size, which follows the columns and the rows that must fit (AppAdapter.tileWidthPx).
             int inner = (r - l) - grid.getPaddingLeft() - grid.getPaddingRight();
             int tileW = AppAdapter.tileWidthPx(inner, h, COLUMNS, rowsBelowDock, cfg.dockTitle, cfg.dockRow, density);
-            int itemH = AppAdapter.itemHeightPx(AppAdapter.tileHeightPx(tileW), density);
+            int itemH = AppAdapter.itemHeightPx(AppAdapter.tileHeightPx(tileW, prismV2), density);
             int dockRow = itemH + (int) (AppAdapter.DOCK_EXTRA_DP * density);   // item height plus DockDecoration offsets
             int gridRows = itemH * rowsBelowDock;
             // Keep the hero below the header when the library is enabled on a short screen,
             // even when the theme requests an extra visible row below the dock.
-            int shelfClearance = cfg.appLibrary ? hero.getMeasuredHeight() + (int) (40 * density) : 0;
+            int shelfClearance = (!prismV2 && cfg.appLibrary) ? hero.getMeasuredHeight() + (int) (40 * density) : 0;
             int want = Math.max(shelfClearance, h - dockRow - gridRows - (int) (AppAdapter.BOTTOM_ROOM_DP * density));
-            // tvOS 26 style: lift the dock slightly so the top edge of the next row of apps peeks below it.
-            if (MainActivity.this.dockRow && cfg.dockPeekRow && rowsBelowDock == 0 && !singleRow) {
+            // tvOS 26 style: sit the 6-app dock cleanly near the bottom edge (with 2nd row peeking if present).
+            if (prismV2 && MainActivity.this.dockRow && rowsBelowDock == 0 && !singleRow) {
+                boolean hasSecondRow = adapter.appCount() > COLUMNS;
+                want = Math.max(0, h - dockRow + (int) ((hasSecondRow ? -10 : 12) * density));
+            } else if (MainActivity.this.dockRow && cfg.dockPeekRow && rowsBelowDock == 0 && !singleRow) {
                 want = Math.max(shelfClearance, want - (int) (34 * density));
             }
             // Where the rows cannot fit even at the smallest tile (3 rows with the title on), the title keeps its
@@ -958,7 +972,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         }
         if (festive) applyFestiveSkin((TextView) btnInputs, (TextView) btnSettings);
-        if (cfg.dockLiquidGlass && cfg.prismBackdrop && !festive) {
+        if (prismV2) {
+            setupPrismTopBar(cfg);
+        } else if (cfg.dockLiquidGlass && cfg.prismBackdrop && !festive) {
             List<View> glassPills = Arrays.asList(btnInputs, btnWifi, btnSettings, btnReorder, btnLibraryTop);
             android.content.res.ColorStateList white = android.content.res.ColorStateList.valueOf(Color.WHITE);
             for (View button : glassPills) {
@@ -1045,7 +1061,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean openInputsIfAsked(Intent intent) {
         if (intent == null || !ACTION_VIEW_INPUTS.equals(intent.getAction())) return false;
         setIntent(new Intent(Intent.ACTION_MAIN));
-        View anchor = topMenu ? findViewById(R.id.btnSettings) : btnInputs;
+        View anchor = prismV2 ? prismBtnInputs : (topMenu ? findViewById(R.id.btnSettings) : btnInputs);
         if (anchor.getVisibility() != View.VISIBLE) return true;
         if (anchor.isLaidOut()) {
             // Android 9 delivers a new intent to a paused activity with a brief resume and pause around it, and
@@ -1187,8 +1203,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (showStats) startStats();
         if (gameDay != null) gameDay.start();
         sky.update();
-        prismBackdrop.start();
-        if (prismBackdrop.getVisibility() != View.VISIBLE) wallpaperPlayer.start();
+        if (prismV2) {
+            netflixTrailer.start();
+        } else {
+            prismBackdrop.start();
+            if (prismBackdrop.getVisibility() != View.VISIBLE) wallpaperPlayer.start();
+        }
         handler.postDelayed(minuteTick, MINUTE_MS);
         if (festive && lamp != null) {
             lamp.start();
@@ -1365,6 +1385,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         endReorder();   // Home or another app while reordering keeps the order so far
         wallpaperPlayer.stop();
         prismBackdrop.stop();
+        netflixTrailer.stop();
         stopAmbientAnimation();
         hero.animate().cancel();
         ambient.animate().cancel();
@@ -1419,6 +1440,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         heroArtCache.clear();
         heroArtKey = null;
         wallpaperPlayer.releaseForMemoryPressure();
+        netflixTrailer.releaseForMemoryPressure();
         tileRefresh.invalidate();
     }
 
@@ -1451,6 +1473,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         unregisterReceiver(packageReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
         wallpaperPlayer.close();
+        netflixTrailer.close();
         ConnectivityManager cm = getApplicationContext().getSystemService(ConnectivityManager.class);   // as registered
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
         if (tim != null) tim.unregisterCallback(inputCallback);
@@ -1834,6 +1857,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (prismV2 && prismMenuOpen) {
+            closePrismMenuBar(true);
+            return;
+        }
         // Home screen: Back goes nowhere, unless back_opens_clock is on.
         if (backOpensClock) startActivity(new Intent(this, ClockActivity.class));
     }
@@ -1875,6 +1902,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     public void onTileFocused(int position, View card) {
         lastFocused = position;
         lastFocusedKey = adapter.keyAt(position);
+        if (prismV2) {
+            if (prismMenuOpen) closePrismMenuBar(false);
+            View item = (View) card.getParent();
+            if (dockRow && (singleRow || position < COLUMNS)) {
+                int decoratedTop = item.getTop() - (int) (8 * density);
+                int dy = decoratedTop - grid.getPaddingTop();
+                if (!singleRow && Math.abs(dy) > (int) (8 * density)) {
+                    if (!animations || reducedMotion) grid.scrollBy(0, dy);
+                    else grid.smoothScrollBy(0, dy);
+                }
+            } else {
+                revealRect.set(0, -(int) (12 * density), item.getWidth(), item.getHeight() + (int) (12 * density));
+                grid.requestChildRectangleOnScreen(item, revealRect, reducedMotion);
+            }
+            return;
+        }
         // Focus restored before the first layout (cold start): the tile has no size yet, and the glass
         // would be sized to 2*pad. Run again once the tile is laid out.
         if (card.getWidth() == 0) {
@@ -2536,7 +2579,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT);
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (position < COLUMNS) return false;          // dock row: let focus move to the top bar
+            if (position < COLUMNS) {
+                if (prismV2) {
+                    openPrismMenuBar();
+                    return true;
+                }
+                return false;          // dock row: let focus move to the top bar
+            }
             target = position - COLUMNS;
         } else {
             int lastRowStart = ((count - 1) / COLUMNS) * COLUMNS;
@@ -2632,6 +2681,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /** The first top-bar button after Inputs that is shown, in bar order (top_bar_apps, the network pill, ...); Settings is always there. */
     private View firstTopButton() {
+        if (prismV2 && prismClockPill != null) return prismClockPill;
         ViewGroup bar = findViewById(R.id.topButtons);
         // The Hebrew layout (layout-iw) lists the bar mirrored, Settings first and Inputs last, so bar order
         // runs from the end there. Walking it forwards returned Settings, and the pill key guard then treated
@@ -2792,6 +2842,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final Runnable clockCheck = this::updateClockVisibility;
 
     private void updateClockVisibility() {
+        if (prismV2) {
+            clockBlock.setVisibility(View.GONE);
+            handler.removeCallbacks(clockCheck);
+            return;
+        }
         boolean valid = System.currentTimeMillis() >= TIME_VALID_AFTER_MS;
         clockBlock.setVisibility(valid ? View.VISIBLE : View.INVISIBLE);
         handler.removeCallbacks(clockCheck);
@@ -3100,6 +3155,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (wifiNoInternetTint != null) tint = !online ? wifiOfflineTint : validated ? wifiOnlineTint : wifiNoInternetTint;
             if (wifiOnlineTint != null && btnWifi.getCompoundDrawableTintList() != tint) {
                 btnWifi.setCompoundDrawableTintList(tint);
+            }
+            if (prismV2 && prismBtnWifi != null) {
+                prismBtnWifi.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+                prismBtnWifi.setCompoundDrawableTintList(ColorStateList.valueOf(Color.WHITE));
             }
         }
     }
@@ -3784,7 +3843,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /** The header opens launcher settings directly; hold OK keeps the extra home actions available. */
     private void showSettingsMenu() {
-        View anchor = findViewById(R.id.btnSettings);
+        View anchor = prismV2 ? prismBtnSettings : findViewById(R.id.btnSettings);
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
         PopupWindow popup = glassPopup(panel, (int) (200 * density));
@@ -4172,6 +4231,157 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 return getString(R.string.card_state_new_label);
             default:
                 return getString(R.string.card_state_new);
+        }
+    }
+
+    // ---- PrismUI V2 top-right clock + avatar pill & slide-out menu bar ---------------------------
+
+    private void setupPrismTopBar(Config cfg) {
+        clockBlock.setVisibility(View.GONE);
+        findViewById(R.id.topButtons).setVisibility(View.GONE);
+        if (clockBlock.getParent() instanceof View) {
+            ((View) clockBlock.getParent()).setVisibility(View.GONE);
+        }
+        View statsView = findViewById(R.id.stats);
+        if (statsView != null) statsView.setVisibility(View.GONE);
+
+        prismTopBar = findViewById(R.id.prismTopBar);
+        prismMenuBar = findViewById(R.id.prismMenuBar);
+        prismClockPill = findViewById(R.id.prismClockPill);
+        prismBtnWifi = findViewById(R.id.prismBtnWifi);
+        prismBtnInputs = findViewById(R.id.prismBtnInputs);
+        prismBtnSettings = findViewById(R.id.prismBtnSettings);
+        TextClock prismClock = findViewById(R.id.prismClock);
+        ImageView prismAvatar = findViewById(R.id.prismAvatar);
+
+        prismTopBar.setVisibility(View.VISIBLE);
+        prismClockPill.setBackground(new PrismGlassDrawable(density, false));
+        prismMenuBar.setBackground(new PrismGlassDrawable(density, false));
+
+        ColorStateList white = ColorStateList.valueOf(Color.WHITE);
+        TextView[] menuItems = {prismBtnWifi, prismBtnInputs, prismBtnSettings};
+        for (TextView item : menuItems) {
+            item.setBackground(new PrismGlassDrawable(density, true));
+            item.setCompoundDrawableTintList(white);
+        }
+
+        // Clock format parity with Launcher settings
+        if ("24".equals(cfg.clockFormat)) {
+            prismClock.setFormat12Hour("HH:mm");
+            prismClock.setFormat24Hour("HH:mm");
+        } else if ("12".equals(cfg.clockFormat)) {
+            prismClock.setFormat12Hour("h:mm a");
+            prismClock.setFormat24Hour("h:mm a");
+        }
+
+        // Circular outline clip for profile photo
+        prismAvatar.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        prismAvatar.setClipToOutline(true);
+        loadPrismAvatar(prismAvatar, cfg.prismAvatar);
+
+        // Actions
+        prismBtnWifi.setOnClickListener(v -> openNetworkPill());
+        prismBtnWifi.setOnLongClickListener(v -> {
+            open(systemIntent(Settings.ACTION_WIFI_SETTINGS));
+            return true;
+        });
+        prismBtnInputs.setOnClickListener(v -> showInputs());
+        prismBtnSettings.setOnClickListener(v -> open(systemIntent(Settings.ACTION_SETTINGS)));
+        prismBtnSettings.setOnLongClickListener(v -> {
+            showSettingsMenu();
+            return true;
+        });
+        prismClockPill.setOnClickListener(v -> netflixTrailer.nextShow());
+        prismClockPill.setOnLongClickListener(v -> {
+            showSettingsMenu();
+            return true;
+        });
+
+        // Deterministic left/right/down/back D-pad flow across Wi-Fi <-> Vstupy <-> Nastavení <-> ClockPill
+        View[] barOrder = {prismBtnWifi, prismBtnInputs, prismBtnSettings, prismClockPill};
+        View.OnKeyListener barKeys = (v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return true;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_BACK) {
+                closePrismMenuBar(true);
+                return true;
+            }
+            int idx = -1;
+            for (int i = 0; i < barOrder.length; i++) if (barOrder[i] == v) { idx = i; break; }
+            if (idx < 0) return false;
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (idx > 0) barOrder[idx - 1].requestFocus();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (idx < barOrder.length - 1) barOrder[idx + 1].requestFocus();
+                return true;
+            }
+            return false;
+        };
+        for (View v : barOrder) v.setOnKeyListener(barKeys);
+    }
+
+    private void loadPrismAvatar(ImageView target, String fileName) {
+        File dir = Config.dir(this);
+        if (dir != null && fileName != null && !fileName.isEmpty()) {
+            File f = new File(dir, fileName);
+            if (f.isFile() && f.length() > 0) {
+                try {
+                    android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
+                    if (bmp != null) {
+                        target.setImageBitmap(bmp);
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        // Fallback: crisp frosted circular silhouette (ic_prism_avatar_fallback already set in XML)
+        target.setImageResource(R.drawable.ic_prism_avatar_fallback);
+    }
+
+    private void openPrismMenuBar() {
+        if (prismMenuBar == null) return;
+        prismMenuOpen = true;
+        prismMenuBar.animate().cancel();
+        prismMenuBar.setVisibility(View.VISIBLE);
+        if (animations && !reducedMotion) {
+            prismMenuBar.setAlpha(0f);
+            prismMenuBar.setTranslationX(18f * density);
+            prismMenuBar.animate().alpha(1f).translationX(0f)
+                    .setDuration(175)
+                    .setInterpolator(new DecelerateInterpolator(2.0f))
+                    .start();
+        } else {
+            prismMenuBar.setAlpha(1f);
+            prismMenuBar.setTranslationX(0f);
+        }
+        prismBtnWifi.requestFocus();
+    }
+
+    private void closePrismMenuBar(boolean focusDock) {
+        if (prismMenuBar != null && prismMenuOpen) {
+            prismMenuOpen = false;
+            prismMenuBar.animate().cancel();
+            if (animations && !reducedMotion) {
+                prismMenuBar.animate().alpha(0f).translationX(14f * density)
+                        .setDuration(130)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .withEndAction(() -> {
+                            if (!prismMenuOpen) prismMenuBar.setVisibility(View.GONE);
+                        }).start();
+            } else {
+                prismMenuBar.setVisibility(View.GONE);
+            }
+        }
+        if (focusDock) {
+            focusTile(singleRow ? lastFocused : lastFocused % COLUMNS);
         }
     }
 }

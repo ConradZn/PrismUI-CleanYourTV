@@ -244,6 +244,11 @@ final class Config {
     final boolean dockPeekRow;
     /** Per-app cinema backdrops & Prism fallback (config.xml / theme, prism_backdrop); false keeps it hidden. */
     final boolean prismBackdrop;
+    /** PrismUI V2: 6-app concentric GPU Liquid Glass dock, non-glowing focus, top-right pill+menu bar, TMDB trailers. */
+    final boolean prismV2;
+    final String tmdbApiKey;
+    final String tmdbRegion;
+    final String prismAvatar;
     /** The dock band's padding equals the gap between its tiles (config.xml, dock_even_padding); false keeps the fixed padding. */
     final boolean dockEvenPadding;
     /** The dock band and its edge draw (dock_band); false leaves the tiles floating on the wallpaper. */
@@ -307,7 +312,8 @@ final class Config {
                    boolean handleViewInputs, boolean tileMenu, boolean dockEvenPadding, boolean dockBand, boolean cinematicDots, boolean cinematicWhiteFocus, boolean wifiStatusColor, int cinematicScrim, int cinematicArt,
                    Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
                    int openOnStartNetworkWait, boolean openOnStartOnWake, boolean iconOnlyVpn, String clockFormat, boolean backOpensClock, boolean glowSnap,
-                   boolean settingsKeyClearTask, boolean settingsButtonPanel, boolean dockLiquidGlass, boolean dockPeekRow, boolean prismBackdrop) {
+                   boolean settingsKeyClearTask, boolean settingsButtonPanel, boolean dockLiquidGlass, boolean dockPeekRow, boolean prismBackdrop,
+                   boolean prismV2, String tmdbApiKey, String tmdbRegion, String prismAvatar) {
         this.handleViewInputs = handleViewInputs;
         this.tileMenu = tileMenu;
         this.inputKeycodes = inputKeycodes;
@@ -399,6 +405,10 @@ final class Config {
         this.dockLiquidGlass = dockLiquidGlass;
         this.dockPeekRow = dockPeekRow;
         this.prismBackdrop = prismBackdrop;
+        this.prismV2 = prismV2;
+        this.tmdbApiKey = tmdbApiKey == null ? "" : tmdbApiKey.trim();
+        this.tmdbRegion = tmdbRegion == null || tmdbRegion.trim().isEmpty() ? "CZ" : tmdbRegion.trim();
+        this.prismAvatar = prismAvatar == null ? "avatar.jpg" : prismAvatar.trim();
         this.dockEvenPadding = dockEvenPadding;
         this.dockBand = dockBand;
         this.cinematicDots = cinematicDots;
@@ -544,6 +554,10 @@ final class Config {
         boolean dockLiquidGlass = res.getBoolean(R.bool.dock_liquid_glass);
         boolean dockPeekRow = res.getBoolean(R.bool.dock_peek_row);
         boolean prismBackdrop = res.getBoolean(R.bool.prism_backdrop);
+        boolean prismV2 = res.getBoolean(R.bool.prism_v2);
+        String tmdbApiKey = res.getString(R.string.tmdb_api_key).trim();
+        String tmdbRegion = res.getString(R.string.tmdb_region).trim();
+        String prismAvatar = res.getString(R.string.prism_avatar).trim();
         boolean dockEvenPadding = res.getBoolean(R.bool.dock_even_padding);
         boolean dockBand = res.getBoolean(R.bool.dock_band);
         boolean cinematicDots = res.getBoolean(R.bool.cinematic_dots);
@@ -665,6 +679,10 @@ final class Config {
             dockLiquidGlass = bool(json, "dock_liquid_glass", dockLiquidGlass);
             dockPeekRow = bool(json, "dock_peek_row", dockPeekRow);
             prismBackdrop = bool(json, "prism_backdrop", prismBackdrop);
+            prismV2 = bool(json, "prism_v2", prismV2);
+            tmdbApiKey = string(json, "tmdb_api_key", tmdbApiKey);
+            tmdbRegion = string(json, "tmdb_region", tmdbRegion);
+            prismAvatar = string(json, "prism_avatar", prismAvatar);
             dockEvenPadding = bool(json, "dock_even_padding", dockEvenPadding);
             dockBand = bool(json, "dock_band", dockBand);
             cinematicDots = bool(json, "cinematic_dots", cinematicDots);
@@ -752,7 +770,8 @@ final class Config {
                 Math.max(0, Math.min(90, clockWallpaperDim)), clockGlow, glassStyle, singleRow && dockRow, dockBandAll, lunar, lunarOffset,
                 dateBelowClock, vpnPill, locale, powerOnHomeAlways, inputsConnectedOnly, inputsCecStateOnly,
                 Math.max(0, Math.min(600, openOnStartNetworkWait)), openOnStartOnWake, iconOnlyVpn, clockFormat, backOpensClock, glowSnap,
-                settingsKeyClearTask, settingsButtonPanel, dockLiquidGlass, dockPeekRow, prismBackdrop);
+                settingsKeyClearTask, settingsButtonPanel, dockLiquidGlass, dockPeekRow, prismBackdrop,
+                prismV2, tmdbApiKey, tmdbRegion, prismAvatar);
     }
 
     /**

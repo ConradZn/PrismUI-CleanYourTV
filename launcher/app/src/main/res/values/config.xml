@@ -333,6 +333,16 @@
     <bool name="dock_peek_row">false</bool>
     <!-- Static per-app cinema backdrops and Prism fallback (PrismUI theme: "prism_backdrop": true). Off by default. -->
     <bool name="prism_backdrop">false</bool>
+    <!-- PrismUI V2: tvOS 26 6-app concentric GPU Liquid Glass dock, non-glowing focus, top-right clock+avatar
+         pill with slide-out Wi-Fi/Inputs/Settings menu bar, 5:3 styled icons, and auto-playing TMDB Netflix
+         trailers. Off by default. -->
+    <bool name="prism_v2">false</bool>
+    <!-- Personal TMDB v3 API key for PrismUI V2 Netflix Top 10 trailers (supply in config.json on TV, never commit). -->
+    <string name="tmdb_api_key" translatable="false"></string>
+    <!-- Region hint for TMDB Netflix discovery (e.g. CZ, US). -->
+    <string name="tmdb_region" translatable="false">CZ</string>
+    <!-- Optional circular avatar image filename inside the theme directory (e.g. avatar.jpg). -->
+    <string name="prism_avatar" translatable="false">avatar.jpg</string>
     <!-- Draw the dock band and its edge. false leaves the tiles floating on the wallpaper (config.xml dock_band). -->
     <bool name="dock_band">true</bool>
     <!-- Every app in one row: the dock apps first, the rest after them, and the row scrolls sideways when focus

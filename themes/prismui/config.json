@@ -1,20 +1,12 @@
 {
-  "background_color": "#040711",
-  "prism_backdrop": true,
-  "dock_liquid_glass": true,
+  "columns": 6,
+  "rows_below_dock": 0,
   "dock_peek_row": true,
   "dock_glass": true,
-  "dock_even_padding": false,
-  "dock_row": true,
-  "dock_title": true,
-  "columns": 5,
-  "rows_below_dock": 0,
-  "icon_only_buttons": false,
-  "icon_only_inputs": false,
-  "ambient_glow": false,
-  "app_glow": false,
-  "glass_style": "glass",
-  "focus_overshoot": false,
-  "app_library": true,
-  "wallpaper": true
+  "dock_liquid_glass": true,
+  "prism_v2": true,
+  "tmdb_region": "CZ",
+  "prism_avatar": "avatar.jpg",
+  "app_library": false,
+  "icon_only_buttons": false
 }

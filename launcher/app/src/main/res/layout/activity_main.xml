@@ -5,6 +5,14 @@
     android:layout_height="match_parent"
     android:background="#FF000000">
 
+    <!-- PrismUI V2 hardware-accelerated Netflix Top 10 trailer & TMDB hero backdrop (prism_v2; off by default). -->
+    <com.gathin.tvhome.NetflixTrailerView
+        android:id="@+id/netflixTrailer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+
     <!-- Time-of-day backdrop, drawn once a minute (config.xml sky_intensity; 0 keeps it hidden). -->
     <com.gathin.tvhome.SkyView
         android:id="@+id/sky"
@@ -411,6 +419,125 @@
                 android:scrollbars="none"
                 android:descendantFocusability="afterDescendants" />
         </FrameLayout>
+    </LinearLayout>
+
+    <!-- PrismUI V2 compact top-right clock + circular profile avatar pill with slide-out Menu Bar
+         (Wi-Fi · Vstupy · Nastavení). Shown only when prism_v2 is true. -->
+    <LinearLayout
+        android:id="@+id/prismTopBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="24dp"
+        android:layout_marginEnd="36dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/prismMenuBar"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginEnd="8dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/prismBtnWifi"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:gravity="center_vertical"
+                android:drawablePadding="6dp"
+                android:drawableStart="@drawable/ic_wifi"
+                android:text="@string/wifi"
+                android:textColor="#F2FFFFFF"
+                android:textSize="13sp"
+                android:fontFamily="@string/font_medium"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:maxWidth="150dp"
+                android:focusable="true"
+                android:clickable="true" />
+
+            <TextView
+                android:id="@+id/prismBtnInputs"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="2dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:gravity="center_vertical"
+                android:drawablePadding="6dp"
+                android:drawableStart="@drawable/ic_input"
+                android:text="@string/inputs"
+                android:textColor="#F2FFFFFF"
+                android:textSize="13sp"
+                android:fontFamily="@string/font_medium"
+                android:singleLine="true"
+                android:focusable="true"
+                android:clickable="true" />
+
+            <TextView
+                android:id="@+id/prismBtnSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="2dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:gravity="center_vertical"
+                android:drawablePadding="6dp"
+                android:drawableStart="@drawable/ic_settings"
+                android:text="@string/settings"
+                android:textColor="#F2FFFFFF"
+                android:textSize="13sp"
+                android:fontFamily="@string/font_medium"
+                android:singleLine="true"
+                android:focusable="true"
+                android:clickable="true" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/prismClockPill"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="6dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:focusable="true"
+            android:clickable="true">
+
+            <TextClock
+                android:id="@+id/prismClock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="h:mm a"
+                android:format24Hour="HH:mm"
+                android:textColor="#F5FFFFFF"
+                android:textSize="15sp"
+                android:fontFamily="@string/font_medium"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:singleLine="true" />
+
+            <ImageView
+                android:id="@+id/prismAvatar"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="9dp"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_prism_avatar_fallback"
+                android:contentDescription="@null" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- The single floating glass highlight that springs between tiles. -->

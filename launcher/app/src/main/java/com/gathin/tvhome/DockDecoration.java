@@ -29,6 +29,11 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
     private final boolean lightGlass;
     /** Physical SDF Liquid Glass capsule with bezel refraction and RGB dispersion (dock_liquid_glass). */
     private final boolean liquidGlass;
+    /** PrismUI V2: pure GPU concentric Liquid Glass dock (zero CPU pixel loop, 60 fps over live video). */
+    private final boolean prismV2;
+    private final Paint v2Shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint v2Sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF shadowRect = new RectF();
     /** Padding all round the tiles equal to the gap between them (config.xml dock_even_padding). */
     private final boolean evenPadding;
     /** The band's top and bottom the glass gradient was made for; it is remade when they move. */
@@ -46,11 +51,11 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
 
     DockDecoration(int dockSize, float density, boolean translucent, boolean names, int opacity, boolean lightGlass,
                    boolean evenPadding, boolean bandVisible, boolean singleRow, boolean bandAll) {
-        this(dockSize, density, translucent, names, opacity, lightGlass, false, evenPadding, bandVisible, singleRow, bandAll, null);
+        this(dockSize, density, translucent, names, opacity, lightGlass, false, false, evenPadding, bandVisible, singleRow, bandAll, null);
     }
 
     DockDecoration(int dockSize, float density, boolean translucent, boolean names, int opacity, boolean lightGlass,
-                   boolean liquidGlass, boolean evenPadding, boolean bandVisible, boolean singleRow, boolean bandAll,
+                   boolean liquidGlass, boolean prismV2, boolean evenPadding, boolean bandVisible, boolean singleRow, boolean bandAll,
                    @Nullable PrismBackdropView backdrop) {
         this.dockSize = dockSize;
         this.singleRow = singleRow;
@@ -59,15 +64,17 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
         this.namesRoom = names ? 22 * density : 0;
         this.lightGlass = lightGlass;
         this.liquidGlass = liquidGlass;
+        this.prismV2 = prismV2;
         this.evenPadding = evenPadding;
         this.bandVisible = bandVisible;
         this.backdrop = backdrop;
-        // Slim 1:1 native-resolution Liquid Glass lens: 12dp bezel, 14dp Snell bend, clear dark crystal (zero milky glow)
-        this.liquidLens = liquidGlass ? new LiquidGlassLens(12f, 14f, 0.28f, density) : null;
+        // V2 uses pure GPU Liquid Glass for 60 fps over live video; V1 uses CPU SDF lens when prismV2 is off.
+        this.liquidLens = (liquidGlass && !prismV2) ? new LiquidGlassLens(12f, 14f, 0.28f, density) : null;
         band.setColor(translucent ? 0x8C121014 : (Math.round(opacity * 2.55f) << 24) | 0x141416);
         edge.setStyle(Paint.Style.STROKE);
-        edge.setStrokeWidth(density);
+        edge.setStrokeWidth(Math.max(1f, density * 0.95f));
         edge.setColor(lightGlass ? 0x38FFFFFF : translucent ? 0x26FFFFFF : 0x1FFFFFFF);
+        v2Shadow.setColor(0x52000000);
     }
 
     /** Concentric corners: the band's radius is the tiles' radius plus the band's padding around them. */
@@ -89,8 +96,8 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
                                @NonNull RecyclerView.State state) {
         int pos = parent.getChildAdapterPosition(view);
         if (pos >= 0 && (singleRow || pos < dockSize)) {
-            outRect.top = (int) (6 * density);
-            outRect.bottom = (int) (liquidGlass ? 16 * density : 12 * density);
+            outRect.top = (int) ((prismV2 ? 8 : 6) * density);
+            outRect.bottom = (int) ((prismV2 ? 14 : liquidGlass ? 16 : 12) * density);
         }
     }
 
@@ -119,11 +126,16 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             }
         }
         if (!any) return;
-        float pad = (liquidGlass ? 7.5f : 14f) * density;
-        float sidePad = (liquidGlass ? 9.5f : 22f) * density;
+        float pad = (prismV2 ? 10f : liquidGlass ? 7.5f : 14f) * density;
+        float sidePad = (prismV2 ? 10f : liquidGlass ? 9.5f : 22f) * density;
         float side = Math.max(0f, Math.min(sidePad, Math.min(rect.left, parent.getWidth() - rect.right) - density));
-        float radius = AppAdapter.cornerRadius(cardWidth, density);
-        if (evenPadding) {
+        float radius = AppAdapter.cornerRadius(cardWidth, density, prismV2);
+        if (prismV2) {
+            // Exact concentric tvOS 26 dock geometry: uniform padding on all 4 sides, R_dock = R_tile + pad
+            float uniformPad = Math.min(pad, side);
+            rect.inset(-uniformPad, -uniformPad);
+            radius = radiusPx(radius, uniformPad);
+        } else if (evenPadding) {
             int inner = parent.getWidth() - parent.getPaddingLeft() - parent.getPaddingRight();
             float room = (singleRow ? rect.top : Math.min(rect.top, Math.min(rect.left, parent.getWidth() - rect.right))) - density;
             float even = evenPaddingPx(inner, dockSize, cardWidth, room);
@@ -142,6 +154,24 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
             rect.right = Math.min(rect.right, parent.getWidth() - density);
         }
         rect.bottom += namesRoom;
+        if (prismV2) {
+            if (rect.top != shaderTop || rect.bottom != shaderBottom) {
+                band.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                        0x701B1F2A, 0x850E1118, Shader.TileMode.CLAMP));
+                v2Sheen.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * 0.36f,
+                        0x1CFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                edge.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                        0x56FFFFFF, 0x1BFFFFFF, Shader.TileMode.CLAMP));
+                shaderTop = rect.top;
+                shaderBottom = rect.bottom;
+            }
+            shadowRect.set(rect.left, rect.top + 3f * density, rect.right, rect.bottom + 5f * density);
+            c.drawRoundRect(shadowRect, radius, radius, v2Shadow);
+            c.drawRoundRect(rect, radius, radius, band);
+            c.drawRoundRect(rect, radius, radius, v2Sheen);
+            c.drawRoundRect(rect, radius, radius, edge);
+            return;
+        }
         if (liquidGlass && liquidLens != null) {
             float screenLeft = rect.left;
             float screenTop = rect.top;
